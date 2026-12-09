@@ -1,0 +1,149 @@
+export interface OpenFileResult {
+  name: string;
+  path: string;
+  bytes: Uint8Array;
+}
+
+export interface PageSourceFileResult {
+  name: string;
+  path: string;
+  kind: "pdf" | "image";
+  mimeType: string;
+  bytes: Uint8Array;
+}
+
+export interface SaveFileResult {
+  ok: boolean;
+  canceled?: boolean;
+  path?: string;
+  name?: string;
+  error?: string;
+}
+
+export interface EncompassCredentials {
+  clientId: string;
+  clientSecret: string;
+  instanceId: string;
+  username?: string;
+  password?: string;
+}
+
+export interface EncompassStatus {
+  configured: boolean;
+  instanceId?: string;
+  username?: string;
+  hasPassword?: boolean;
+}
+
+export interface EncompassLoanSummary {
+  loanGuid: string;
+  loanNumber: string;
+  borrowerName: string;
+  loanFolder: string;
+  loanAmount?: string;
+  milestone?: string;
+}
+
+export interface EncompassDocument {
+  id: string;
+  title: string;
+  applicationName?: string;
+  status?: string;
+  attachmentCount?: number;
+  attachments?: Array<{ entityId?: string; entityName?: string }>;
+}
+
+export interface EncompassAttachment {
+  id: string;
+  title: string;
+  fileName?: string;
+  fileSize?: number;
+  dateCreated?: string;
+  createdByName?: string;
+  documentId?: string;
+  documentTitle?: string;
+  isActive?: boolean;
+}
+
+export interface EncompassUploadPayload {
+  loanGuid: string;
+  title: string;
+  filename: string;
+  bytes: Uint8Array;
+  documentId?: string;
+  documentName?: string;
+}
+
+export interface EncompassUploadResult {
+  ok: boolean;
+  attachmentId?: string | null;
+  locked?: boolean;
+  error?: string;
+}
+
+export interface SavedStamp {
+  id: string;
+  label: string;
+  kind: "signature" | "initials" | "text";
+  imageDataUrl?: string;
+  text?: string;
+  color?: string;
+}
+
+export interface UpdateStatus {
+  state: "idle" | "checking" | "available" | "downloading" | "downloaded" | "up-to-date" | "error";
+  currentVersion: string;
+  version?: string;
+  percent?: number;
+  manualOnly?: boolean;
+  downloadUrl?: string;
+  message?: string;
+}
+
+export interface ClearPdfBridge {
+  signalRendererReady: () => void;
+  onExternalFileOpen: (cb: (file: OpenFileResult) => void) => () => void;
+  onMenuCommand: (cb: (cmd: string) => void) => () => void;
+  openPdfDialog: (multi?: boolean) => Promise<OpenFileResult[]>;
+  openPageSourceDialog: (multi?: boolean) => Promise<PageSourceFileResult[]>;
+  readFilePath: (filePath: string) => Promise<PageSourceFileResult | null>;
+  savePdf: (filePath: string | null, bytes: Uint8Array, suggestedName?: string) => Promise<SaveFileResult>;
+  savePdfAs: (bytes: Uint8Array, suggestedName?: string) => Promise<SaveFileResult>;
+  saveMultiplePdfs: (
+    files: Array<{ name: string; bytes: Uint8Array }>
+  ) => Promise<{ ok: boolean; canceled?: boolean; folderPath?: string; count?: number; error?: string }>;
+  emailPdf: (filename: string, bytes: Uint8Array) => Promise<{ ok: boolean; error?: string }>;
+  loadStamps: () => Promise<SavedStamp[]>;
+  saveStamps: (stamps: SavedStamp[]) => Promise<boolean>;
+  encompass: {
+    getStatus: () => Promise<EncompassStatus>;
+    saveCredentials: (creds: EncompassCredentials) => Promise<{ ok: boolean; error?: string }>;
+    clearCredentials: () => Promise<boolean>;
+    testConnection: () => Promise<{ ok: boolean; folders?: string[]; error?: string }>;
+    listFolders: () => Promise<{ ok: boolean; folders: string[]; error?: string }>;
+    searchPipeline: (params: {
+      folder?: string;
+      query?: string;
+      limit?: number;
+    }) => Promise<{ ok: boolean; loans: EncompassLoanSummary[]; error?: string }>;
+    listEfolder: (loanGuid: string) => Promise<{
+      ok: boolean;
+      documents: EncompassDocument[];
+      attachments: EncompassAttachment[];
+      error?: string;
+    }>;
+    downloadAttachment: (
+      loanGuid: string,
+      attachmentId: string
+    ) => Promise<{ ok: boolean; bytes?: Uint8Array; error?: string }>;
+    uploadAttachment: (payload: EncompassUploadPayload) => Promise<EncompassUploadResult>;
+  };
+  updater: {
+    getStatus: () => Promise<UpdateStatus>;
+    checkForUpdates: (manual?: boolean) => Promise<UpdateStatus>;
+    downloadUpdate: () => Promise<void>;
+    installUpdate: () => Promise<void>;
+    openReleasesPage: () => Promise<void>;
+    onStatus: (cb: (status: UpdateStatus) => void) => () => void;
+  };
+}

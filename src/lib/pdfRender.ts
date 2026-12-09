@@ -1,0 +1,397 @@
+import * as pdfjsLib from "pdfjs-dist";
+import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import { PDFDocument } from "pdf-lib";
+import type { PageAnnotation, PageRef, SourceAsset } from "../types/pdf";
+import { enhanceScanImageData, isBlankImageData, type ScanEnhanceOptions } from "./imageOps";
+import { buildPdfBytes, getEffectivePageSize, normalizeRotation } from "./pdfEngine";
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
+
+const pdfDocCache = new Map<string, Promise<pdfjsLib.PDFDocumentProxy>>();
+
+export function clearPdfRenderCache(sourceId?: string): void {
+  if (sourceId) {
+    const existing = pdfDocCache.get(sourceId);
+    if (existing) {
+      existing.then((doc) => doc.destroy()).catch(() => {});
+      pdfDocCache.delete(sourceId);
+    }
+    return;
+  }
+  for (const [, p] of pdfDocCache) {
+    p.then((doc) => doc.destroy()).catch(() => {});
+  }
+  pdfDocCache.clear();
+}
+
+async function getPdfProxy(source: SourceAsset): Promise<pdfjsLib.PDFDocumentProxy> {
+  const existing = pdfDocCache.get(source.id);
+  if (existing) return existing;
+
+  // Always pass a copy so pdf.js worker transfer never detaches our immutable source bytes
+  const loadingTask = pdfjsLib.getDocument({
+    data: source.bytes.slice(),
+    useWorkerFetch: false,
+    isEvalSupported: false,
+  });
+  const promise = loadingTask.promise;
+  pdfDocCache.set(source.id, promise);
+  return promise;
+}
+
+function loadImageElement(bytes: Uint8Array, mimeType: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const blob = new Blob([new Uint8Array(bytes)], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(img);
+    };
+    img.onerror = (err) => {
+      URL.revokeObjectURL(url);
+      reject(err);
+    };
+    img.src = url;
+  });
+}
+
+function loadImageDataUrl(dataUrl: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = (err) => reject(err);
+    img.src = dataUrl;
+  });
+}
+
+/**
+ * Renders a PageRef's base content (either enhanced scan, image asset, or PDF page)
+ * onto the given canvas at exact pixel dimensions (widthPx x heightPx).
+ */
+export async function renderBasePageToCanvas(
+  sources: Map<string, SourceAsset>,
+  pageRef: PageRef,
+  canvas: HTMLCanvasElement,
+  targetPixelWidth: number
+): Promise<void> {
+  const source = sources.get(pageRef.sourceId);
+  if (!source) {
+    throw new Error(`Missing source asset: ${pageRef.sourceId}`);
+  }
+
+  const effective = getEffectivePageSize(pageRef);
+  const aspect = effective.heightPt / effective.widthPt;
+  const pxW = Math.max(1, Math.round(targetPixelWidth));
+  const pxH = Math.max(1, Math.round(pxW * aspect));
+
+  canvas.width = pxW;
+  canvas.height = pxH;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, pxW, pxH);
+
+  if (pageRef.enhancedImageBytes || source.kind === "image") {
+    const bytes = pageRef.enhancedImageBytes ?? source.bytes;
+    const mime = pageRef.enhancedMime ?? source.mimeType;
+    const img = await loadImageElement(bytes, mime);
+
+    ctx.save();
+    if (pageRef.enhancedImageBytes) {
+      // Enhanced image was already rendered in upright orientation when captured
+      const scale = Math.min(pxW / img.width, pxH / img.height);
+      const dw = img.width * scale;
+      const dh = img.height * scale;
+      ctx.drawImage(img, (pxW - dw) / 2, (pxH - dh) / 2, dw, dh);
+    } else {
+      ctx.translate(pxW / 2, pxH / 2);
+      ctx.rotate((pageRef.rotationDelta * Math.PI) / 180);
+      const boxW = pageRef.rotationDelta === 90 || pageRef.rotationDelta === 270 ? pxH : pxW;
+      const boxH = pageRef.rotationDelta === 90 || pageRef.rotationDelta === 270 ? pxW : pxH;
+      const scale = Math.min(boxW / img.width, boxH / img.height);
+      const dw = img.width * scale;
+      const dh = img.height * scale;
+      ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
+    }
+    ctx.restore();
+    return;
+  }
+
+  const proxy = await getPdfProxy(source);
+  const pdfPage = await proxy.getPage(pageRef.sourcePageIndex + 1);
+  const totalRot = normalizeRotation(pageRef.baseRotation + pageRef.rotationDelta);
+  const baseViewport = pdfPage.getViewport({ scale: 1, rotation: totalRot });
+  const renderScale = pxW / baseViewport.width;
+  const viewport = pdfPage.getViewport({ scale: renderScale, rotation: totalRot });
+
+  canvas.width = Math.max(1, Math.round(viewport.width));
+  canvas.height = Math.max(1, Math.round(viewport.height));
+  await pdfPage.render({ canvasContext: ctx, viewport }).promise;
+}
+
+export async function paintAnnotationsOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  annotations: PageAnnotation[],
+  widthPx: number,
+  heightPx: number
+): Promise<void> {
+  for (const ann of annotations) {
+    const x = ann.x * widthPx;
+    const y = ann.y * heightPx;
+    const w = ann.width * widthPx;
+    const h = ann.height * heightPx;
+
+    if (ann.kind === "whiteout") {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(x, y, w, h);
+    } else if (ann.kind === "redact") {
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(x, y, w, h);
+    } else if (ann.kind === "text" || ann.kind === "date") {
+      const sizePx = ((ann.fontSize ?? 12) / 612) * widthPx;
+      ctx.fillStyle = ann.color || "#0f172a";
+      ctx.font = `${Math.max(10, Math.round(sizePx))}px -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif`;
+      ctx.textBaseline = "top";
+      ctx.fillText(ann.text ?? "", x + 2, y + 2);
+    } else if (ann.kind === "stamp" || ann.kind === "signature") {
+      if (ann.imageDataUrl) {
+        try {
+          const img = await loadImageDataUrl(ann.imageDataUrl);
+          ctx.drawImage(img, x, y, w, h);
+          continue;
+        } catch {
+          // fall through to text stamp if image fails
+        }
+      }
+      if (ann.text) {
+        const col = ann.color || "#b91c1c";
+        ctx.strokeStyle = col;
+        ctx.lineWidth = Math.max(2, widthPx * 0.0025);
+        ctx.strokeRect(x, y, w, h);
+        ctx.fillStyle = col;
+        const sizePx = Math.max(11, Math.round(h * 0.55));
+        ctx.font = `700 ${sizePx}px -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif`;
+        ctx.textBaseline = "middle";
+        ctx.fillText(ann.text, x + 8, y + h / 2);
+      }
+    }
+  }
+}
+
+export async function rasterizePageForRedactionOrExport(
+  sources: Map<string, SourceAsset>,
+  pageRef: PageRef,
+  dpiScale = 2.0,
+  options: { grayscale?: boolean; jpegQuality?: number } = {}
+): Promise<{ bytes: Uint8Array; mime: "image/png" | "image/jpeg" }> {
+  const effective = getEffectivePageSize(pageRef);
+  const targetW = Math.round(effective.widthPt * dpiScale);
+  const canvas = document.createElement("canvas");
+  await renderBasePageToCanvas(sources, pageRef, canvas, targetW);
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    await paintAnnotationsOnCanvas(ctx, pageRef.annotations, canvas.width, canvas.height);
+
+    if (options.grayscale) {
+      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const enhanced = enhanceScanImageData(imgData.data, canvas.width, canvas.height, {
+        whitenBackground: false,
+        sharpenContrast: false,
+        grayscale: true,
+      });
+      imgData.data.set(enhanced);
+      ctx.putImageData(imgData, 0, 0);
+    }
+  }
+
+  const quality = options.jpegQuality ?? 0.88;
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (b) => (b ? resolve(b) : reject(new Error("Canvas toBlob failed"))),
+      "image/jpeg",
+      quality
+    );
+  });
+  return { bytes: new Uint8Array(await blob.arrayBuffer()), mime: "image/jpeg" };
+}
+
+export async function detectBlankPages(
+  sources: Map<string, SourceAsset>,
+  pages: PageRef[],
+  onProgress?: (done: number, total: number) => void
+): Promise<Array<{ pageId: string; pageNumber: number; inkRatio: number }>> {
+  const blanks: Array<{ pageId: string; pageNumber: number; inkRatio: number }> = [];
+  const canvas = document.createElement("canvas");
+
+  for (let i = 0; i < pages.length; i++) {
+    const page = pages[i];
+    await renderBasePageToCanvas(sources, page, canvas, 380);
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const res = isBlankImageData(imgData.data, canvas.width, canvas.height);
+      if (res.isBlank && page.annotations.length === 0) {
+        blanks.push({
+          pageId: page.id,
+          pageNumber: i + 1,
+          inkRatio: res.inkRatio,
+        });
+      }
+    }
+    onProgress?.(i + 1, pages.length);
+  }
+
+  return blanks;
+}
+
+export async function cleanScanPages(
+  sources: Map<string, SourceAsset>,
+  pages: PageRef[],
+  targetPageIds: Set<string>,
+  options: ScanEnhanceOptions,
+  onProgress?: (done: number, total: number) => void
+): Promise<PageRef[]> {
+  const targets = pages.filter((p) => targetPageIds.has(p.id));
+  const total = targets.length;
+  let completed = 0;
+  const canvas = document.createElement("canvas");
+  const updatedById = new Map<string, PageRef>();
+
+  for (const page of targets) {
+    const effective = getEffectivePageSize(page);
+    // Crisp ~150-180 DPI target width
+    const targetW = Math.min(1800, Math.max(1150, Math.round(effective.widthPt * 2.1)));
+    await renderBasePageToCanvas(sources, page, canvas, targetW);
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const enhanced = enhanceScanImageData(imgData.data, canvas.width, canvas.height, options);
+      imgData.data.set(enhanced);
+      ctx.putImageData(imgData, 0, 0);
+
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob(
+          (b) => (b ? resolve(b) : reject(new Error("Canvas export failed"))),
+          "image/jpeg",
+          0.88
+        );
+      });
+      updatedById.set(page.id, {
+        ...page,
+        baseRotation: 0,
+        rotationDelta: 0,
+        widthPt: effective.widthPt,
+        heightPt: effective.heightPt,
+        enhancedImageBytes: new Uint8Array(await blob.arrayBuffer()),
+        enhancedMime: "image/jpeg",
+      });
+    }
+    completed += 1;
+    onProgress?.(completed, total);
+  }
+
+  return pages.map((p) => updatedById.get(p.id) ?? p);
+}
+
+export interface CompressionResult {
+  bytes: Uint8Array;
+  originalBytes: number;
+  finalBytes: number;
+  hitTarget: boolean;
+  presetLabel: string;
+}
+
+const COMPRESSION_PRESETS = [
+  { label: "High Quality (150 DPI)", dpiScale: 1.9, jpegQuality: 0.78 },
+  { label: "Balanced (125 DPI)", dpiScale: 1.65, jpegQuality: 0.66 },
+  { label: "Compact (105 DPI)", dpiScale: 1.38, jpegQuality: 0.56 },
+  { label: "Small Portal (90 DPI)", dpiScale: 1.18, jpegQuality: 0.45 },
+  { label: "Maximum Shrink (78 DPI)", dpiScale: 1.02, jpegQuality: 0.36 },
+];
+
+export async function compressPdfToTargetMb(
+  sources: Map<string, SourceAsset>,
+  pages: PageRef[],
+  targetMb: number,
+  options: { grayscale: boolean; flatten: boolean },
+  onProgress?: (label: string, pct: number) => void
+): Promise<CompressionResult> {
+  onProgress?.("Measuring current size…", 5);
+  const losslessBytes = await buildPdfBytes(sources, pages, {
+    flatten: options.flatten,
+    rasterizeRedactedPage: (p) => rasterizePageForRedactionOrExport(sources, p, 2.0),
+  });
+
+  const targetBytes = targetMb * 1024 * 1024;
+  const originalBytes = losslessBytes.byteLength;
+
+  if (originalBytes <= targetBytes && !options.grayscale) {
+    onProgress?.("Already under target size", 100);
+    return {
+      bytes: losslessBytes,
+      originalBytes,
+      finalBytes: originalBytes,
+      hitTarget: true,
+      presetLabel: "Lossless (already under target)",
+    };
+  }
+
+  let bestBytes = losslessBytes;
+  let bestLabel = "Lossless";
+
+  for (let pIdx = 0; pIdx < COMPRESSION_PRESETS.length; pIdx++) {
+    const preset = COMPRESSION_PRESETS[pIdx];
+    const outDoc = await PDFDocument.create();
+
+    for (let i = 0; i < pages.length; i++) {
+      const page = pages[i];
+      const effective = getEffectivePageSize(page);
+      const pct = Math.round(
+        10 + ((pIdx * pages.length + i + 1) / (COMPRESSION_PRESETS.length * pages.length)) * 85
+      );
+      onProgress?.(`${preset.label} — page ${i + 1}/${pages.length}`, pct);
+
+      const raster = await rasterizePageForRedactionOrExport(sources, page, preset.dpiScale, {
+        grayscale: options.grayscale,
+        jpegQuality: preset.jpegQuality,
+      });
+
+      const outPage = outDoc.addPage([effective.widthPt, effective.heightPt]);
+      const jpg = await outDoc.embedJpg(raster.bytes);
+      outPage.drawImage(jpg, {
+        x: 0,
+        y: 0,
+        width: effective.widthPt,
+        height: effective.heightPt,
+      });
+    }
+
+    const candidate = await outDoc.save({ useObjectStreams: true });
+    if (candidate.byteLength < bestBytes.byteLength) {
+      bestBytes = candidate;
+      bestLabel = preset.label;
+    }
+
+    if (candidate.byteLength <= targetBytes) {
+      onProgress?.("Target size reached", 100);
+      return {
+        bytes: candidate,
+        originalBytes,
+        finalBytes: candidate.byteLength,
+        hitTarget: true,
+        presetLabel: preset.label,
+      };
+    }
+  }
+
+  onProgress?.("Finished maximum compression", 100);
+  return {
+    bytes: bestBytes,
+    originalBytes,
+    finalBytes: bestBytes.byteLength,
+    hitTarget: bestBytes.byteLength <= targetBytes,
+    presetLabel: bestLabel,
+  };
+}
