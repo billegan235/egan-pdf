@@ -1,8 +1,6 @@
 import React, { useEffect, useState } from "react";
 import {
-  AppWindow,
   Building2,
-  Download,
   FilePlus2,
   FolderOpen,
   Layers,
@@ -86,7 +84,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleEncompass,
   onOpenSaveEncompass,
   onEmail,
-  onNewWindow,
+  onNewWindow: _onNewWindow,
 }) => {
   const [pageInput, setPageInput] = useState(String(currentPage));
 
@@ -105,50 +103,44 @@ export const TopBar: React.FC<TopBarProps> = ({
   };
 
   return (
-    <header className="h-13 shrink-0 bg-slate-900/95 border-b border-slate-800 px-3 flex items-center justify-between gap-2 select-none">
+    <header className="h-12 shrink-0 bg-slate-900/95 border-b border-slate-800 px-3 flex items-center justify-between gap-2 select-none overflow-x-auto no-scrollbar">
       {/* Left: File & Encompass */}
-      <div className="flex items-center gap-1.5 min-w-0">
+      <div className="flex items-center gap-1.5 shrink-0">
         <button
           onClick={onOpen}
           title="Open PDF, Word doc, or photo (⌘O)"
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-medium transition cursor-pointer"
+          className="h-8 px-2.5 flex items-center gap-1.5 rounded-md bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700/70 text-slate-100 text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer"
         >
-          <FolderOpen className="w-3.5 h-3.5 text-sky-400" />
+          <FolderOpen className="w-3.5 h-3.5 text-sky-400 shrink-0" />
           <span>Open</span>
         </button>
 
-        {onNewWindow && (
-          <button
-            onClick={onNewWindow}
-            title="New Window (⌘N)"
-            className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300 hover:text-sky-300 transition cursor-pointer"
-          >
-            <AppWindow className="w-3.5 h-3.5" />
-          </button>
-        )}
-
         {hasDocument && (
           <>
-            <button
-              onClick={onSave}
-              title="Save (⌘S)"
-              className="relative flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-medium transition cursor-pointer"
-            >
-              <Save className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Save</span>
-              {isDirty && (
-                <span className="w-2 h-2 rounded-full bg-amber-400" title="Unsaved changes" />
-              )}
-            </button>
+            <div className="flex items-center h-8 rounded-md bg-slate-800/90 border border-slate-700/70 overflow-hidden divide-x divide-slate-700/70 shrink-0">
+              <button
+                onClick={onSave}
+                title="Save (⌘S)"
+                className="h-full px-2.5 flex items-center gap-1.5 hover:bg-slate-700/90 text-slate-100 text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer"
+              >
+                <Save className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span>Save</span>
+                {isDirty && (
+                  <span
+                    className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0"
+                    title="Unsaved changes"
+                  />
+                )}
+              </button>
 
-            <button
-              onClick={onSaveAs}
-              title="Save As (⌘⇧S)"
-              className="flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-slate-800 text-slate-300 text-xs font-medium transition cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span className="hidden xl:inline">Save As</span>
-            </button>
+              <button
+                onClick={onSaveAs}
+                title="Save As (⌘⇧S)"
+                className="h-full px-2.5 flex items-center hover:bg-slate-700/90 text-slate-300 hover:text-white text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer"
+              >
+                <span>Save As</span>
+              </button>
+            </div>
 
             <button
               onClick={onOpenSaveEncompass}
@@ -157,7 +149,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   ? `Save to Encompass eFolder (${activeLoan.borrowerName}) — ⌘⌥S`
                   : "Choose Loan & Save to Encompass eFolder (⌘⌥S)"
               }
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs font-medium transition cursor-pointer"
+              className="h-8 px-2.5 flex items-center gap-1.5 rounded-md bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer"
             >
               <FilePlus2 className="w-3.5 h-3.5 shrink-0" />
               <span>Save to eFolder</span>
@@ -165,61 +157,67 @@ export const TopBar: React.FC<TopBarProps> = ({
           </>
         )}
 
-        <div className="h-5 w-px bg-slate-800 mx-0.5" />
-
         <button
           onClick={onToggleEncompass}
           title="Browse Encompass eFolder (⌘E)"
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+          className={`h-8 px-2.5 flex items-center gap-1.5 rounded-md border text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
             showEncompass
-              ? "bg-sky-600 text-white"
-              : "bg-slate-800 hover:bg-slate-700 text-slate-200"
+              ? "bg-sky-600 border-sky-500 text-white"
+              : "bg-slate-800/90 hover:bg-slate-700/90 border-slate-700/70 text-slate-200"
           }`}
         >
           <span
-            className={`w-2 h-2 rounded-full ${
+            className={`w-2 h-2 rounded-full shrink-0 ${
               encompassConnected ? "bg-emerald-400" : "bg-slate-500"
             }`}
           />
-          <Building2 className="w-3.5 h-3.5" />
+          <Building2 className="w-3.5 h-3.5 shrink-0" />
           <span>Encompass</span>
         </button>
       </div>
 
       {/* Center: Navigation, Zoom & Undo */}
       {hasDocument ? (
-        <div className="flex items-center gap-1.5">
-          <div className="hidden 2xl:block text-xs text-slate-400 truncate max-w-44 mr-1" title={documentName}>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div
+            className="hidden 2xl:block text-xs text-slate-400 truncate max-w-44 mr-1"
+            title={documentName}
+          >
             {documentName}
           </div>
 
-          <form onSubmit={handlePageSubmit} className="flex items-center gap-1 bg-slate-800/80 px-2 py-1 rounded-lg border border-slate-700/70">
-            <span className="text-[11px] text-slate-400">Page</span>
+          <form
+            onSubmit={handlePageSubmit}
+            className="h-8 px-2 flex items-center gap-1.5 rounded-md bg-slate-800/90 border border-slate-700/70 whitespace-nowrap shrink-0"
+          >
             <input
               type="text"
               value={pageInput}
               onChange={(e) => setPageInput(e.target.value)}
               onBlur={() => setPageInput(String(currentPage))}
-              className="w-9 text-center bg-slate-900 border border-slate-700 rounded text-xs text-slate-100 py-0.5 focus:outline-none focus:border-sky-500"
+              aria-label="Current page"
+              className="w-8 h-5 text-center bg-slate-900 border border-slate-700 rounded text-xs font-medium text-slate-100 leading-none focus:outline-none focus:border-sky-500"
             />
-            <span className="text-[11px] text-slate-400">of {totalPages}</span>
+            <span className="text-xs font-medium leading-none text-slate-400 whitespace-nowrap">
+              / {totalPages}
+            </span>
           </form>
 
-          <div className="flex items-center bg-slate-800/80 rounded-lg border border-slate-700/70 p-0.5">
+          <div className="h-8 flex items-center rounded-md bg-slate-800/90 border border-slate-700/70 overflow-hidden divide-x divide-slate-700/70 shrink-0">
             <button
               onClick={onZoomOut}
               title="Zoom Out (⌘-)"
-              className="p-1 rounded hover:bg-slate-700 text-slate-300 cursor-pointer"
+              className="h-full px-2 flex items-center justify-center hover:bg-slate-700/90 text-slate-300 shrink-0 transition cursor-pointer"
             >
-              <ZoomOut className="w-3.5 h-3.5" />
+              <ZoomOut className="w-3.5 h-3.5 shrink-0" />
             </button>
             <button
               onClick={onFitWidth}
               title="Fit Width — Single Page Continuous Scroll (⌘9)"
-              className={`px-2 py-0.5 rounded text-[11px] font-medium transition cursor-pointer ${
+              className={`h-full px-2.5 flex items-center justify-center text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
                 zoomMode === "fit-width"
                   ? "bg-sky-600 text-white"
-                  : "text-slate-300 hover:bg-slate-700"
+                  : "text-slate-200 hover:bg-slate-700/90"
               }`}
             >
               {zoomMode === "fit-width" ? "Fit Width" : `${Math.round(zoomPercent)}%`}
@@ -227,104 +225,106 @@ export const TopBar: React.FC<TopBarProps> = ({
             <button
               onClick={onZoomIn}
               title="Zoom In (⌘+)"
-              className="p-1 rounded hover:bg-slate-700 text-slate-300 cursor-pointer"
+              className="h-full px-2 flex items-center justify-center hover:bg-slate-700/90 text-slate-300 shrink-0 transition cursor-pointer"
             >
-              <ZoomIn className="w-3.5 h-3.5" />
+              <ZoomIn className="w-3.5 h-3.5 shrink-0" />
             </button>
           </div>
 
-          <div className="flex items-center gap-0.5">
+          <div className="h-8 flex items-center rounded-md bg-slate-800/90 border border-slate-700/70 overflow-hidden divide-x divide-slate-700/70 shrink-0">
             <button
               onClick={onUndo}
               disabled={!canUndo}
               title="Undo (⌘Z)"
-              className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300 disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
+              className="h-full px-2 flex items-center justify-center hover:bg-slate-700/90 text-slate-300 disabled:opacity-30 disabled:pointer-events-none shrink-0 transition cursor-pointer"
             >
-              <Undo2 className="w-3.5 h-3.5" />
+              <Undo2 className="w-3.5 h-3.5 shrink-0" />
             </button>
             <button
               onClick={onRedo}
               disabled={!canRedo}
               title="Redo (⌘⇧Z)"
-              className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300 disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
+              className="h-full px-2 flex items-center justify-center hover:bg-slate-700/90 text-slate-300 disabled:opacity-30 disabled:pointer-events-none shrink-0 transition cursor-pointer"
             >
-              <Redo2 className="w-3.5 h-3.5" />
+              <Redo2 className="w-3.5 h-3.5 shrink-0" />
             </button>
           </div>
         </div>
       ) : (
-        <div className="text-xs font-medium text-slate-400 tracking-wide">
+        <div className="text-xs font-medium leading-none text-slate-400 tracking-wide whitespace-nowrap shrink-0">
           Egan PDF — Single-Page Continuous Viewer &amp; Document Editor
         </div>
       )}
 
       {/* Right: Page & Package Tools */}
       {hasDocument ? (
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             onClick={onToggleThumbnails}
             title="Toggle Page Thumbnails (⌘B)"
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+            className={`h-8 px-2.5 flex items-center gap-1.5 rounded-md border text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
               showThumbnails
-                ? "bg-sky-600/25 text-sky-300 border border-sky-500/40"
-                : "bg-slate-800 hover:bg-slate-700 text-slate-200"
+                ? "bg-sky-600/25 text-sky-300 border-sky-500/40"
+                : "bg-slate-800/90 hover:bg-slate-700/90 border-slate-700/70 text-slate-200"
             }`}
           >
-            <PanelLeft className="w-3.5 h-3.5" />
-            <span className="hidden lg:inline">Pages</span>
+            <PanelLeft className="w-3.5 h-3.5 shrink-0" />
+            <span>Pages</span>
           </button>
 
           <button
             onClick={onToggleAnnotateBar}
-            title="Sign, Stamp, Text, Whiteout & Redact"
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+            title="Show / Hide Markup Bar (Highlight, Shapes, Text, Sign, Redact)"
+            className={`h-8 px-2.5 flex items-center gap-1.5 rounded-md border text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
               showAnnotateBar
-                ? "bg-sky-600/25 text-sky-300 border border-sky-500/40"
-                : "bg-slate-800 hover:bg-slate-700 text-slate-200"
+                ? "bg-sky-600/25 text-sky-300 border-sky-500/40"
+                : "bg-slate-800/90 hover:bg-slate-700/90 border-slate-700/70 text-slate-200"
             }`}
           >
-            <PenTool className="w-3.5 h-3.5" />
-            <span className="hidden xl:inline">Sign &amp; Edit</span>
+            <PenTool className="w-3.5 h-3.5 shrink-0" />
+            <span>Markup</span>
           </button>
 
-          <button
-            onClick={onOpenAssemble}
-            title="Assemble from 2nd PDF (Side-by-Side)"
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition cursor-pointer"
-          >
-            <Layers className="w-3.5 h-3.5 text-indigo-400" />
-            <span className="hidden xl:inline">Assemble</span>
-          </button>
+          <div className="h-8 flex items-center rounded-md bg-slate-800/90 border border-slate-700/70 overflow-hidden divide-x divide-slate-700/70 shrink-0">
+            <button
+              onClick={onOpenAssemble}
+              title="Assemble from 2nd PDF (Side-by-Side)"
+              className="h-full px-2.5 flex items-center gap-1.5 hover:bg-slate-700/90 text-slate-200 text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer"
+            >
+              <Layers className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+              <span>Assemble</span>
+            </button>
 
-          <button
-            onClick={onOpenScanCleanup}
-            title="Clean Up Doc — Remove Blank Pages & Brighten Scans"
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition cursor-pointer"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-            <span className="hidden xl:inline">Clean Up Doc</span>
-          </button>
+            <button
+              onClick={onOpenScanCleanup}
+              title="Clean Up Doc — Remove Blank Pages & Brighten Scans"
+              className="h-full px-2.5 flex items-center gap-1.5 hover:bg-slate-700/90 text-slate-200 text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span>Clean Up</span>
+            </button>
 
-          <button
-            onClick={onOpenCompress}
-            title="Shrink Under Target MB"
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition cursor-pointer"
-          >
-            <Minimize2 className="w-3.5 h-3.5 text-emerald-400" />
-            <span className="hidden xl:inline">Compress</span>
-          </button>
+            <button
+              onClick={onOpenCompress}
+              title="Shrink Under Target MB"
+              className="h-full px-2.5 flex items-center gap-1.5 hover:bg-slate-700/90 text-slate-200 text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer"
+            >
+              <Minimize2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span>Compress</span>
+            </button>
+          </div>
 
           <button
             onClick={onEmail}
             title="Email PDF"
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition cursor-pointer"
+            className="h-8 px-2.5 flex items-center gap-1.5 rounded-md bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700/70 text-slate-200 text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer"
           >
-            <Mail className="w-3.5 h-3.5 text-sky-400" />
-            <span className="hidden xl:inline">Email</span>
+            <Mail className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+            <span>Email</span>
           </button>
         </div>
       ) : (
-        <div className="w-24" />
+        <div className="w-24 shrink-0" />
       )}
     </header>
   );

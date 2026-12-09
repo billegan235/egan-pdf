@@ -363,9 +363,9 @@ function createWindow(initialFile?: OpenFileResult): BrowserWindow {
   }
 
   const win = new BrowserWindow({
-    width: 1280,
+    width: 1340,
     height: 860,
-    minWidth: 920,
+    minWidth: 960,
     minHeight: 640,
     ...(x !== undefined && y !== undefined ? { x, y } : {}),
     title: "Egan PDF",

@@ -93,7 +93,7 @@ export function App() {
 
   // Shared workspace UI tools & modals
   const lastClickedIndexRef = useRef<number | null>(null);
-  const [showAnnotateBar, setShowAnnotateBar] = useState(false);
+  const [showAnnotateBar, setShowAnnotateBar] = useState(true);
   const [activeTool, setActiveTool] = useState<ActiveTool>("select");
   const [flattenOnSave, setFlattenOnSave] = useState(false);
 

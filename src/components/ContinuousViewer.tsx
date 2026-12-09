@@ -9,6 +9,7 @@ import {
   FolderOpen,
   Highlighter,
   Minus,
+  MousePointer2,
   PenTool,
   ShieldCheck,
   Square,
@@ -1039,66 +1040,151 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
         }
       }}
     >
-      {/* Floating Annotate / Sign Bar */}
+      {/* Floating Annotate / Markup Bar */}
       {pages.length > 0 && showAnnotateBar && (
-        <div className="shrink-0 bg-slate-900/95 border-b border-slate-800 px-3 py-1.5 space-y-1.5 select-none">
-          <div className="flex flex-wrap items-center justify-center gap-1.5">
-            {[
-              { id: "highlight", label: "Highlight", icon: Highlighter },
-              { id: "line", label: "Line", icon: Minus },
-              { id: "rectangle", label: "Rectangle", icon: Square },
-              { id: "circle", label: "Circle", icon: Circle },
-              { id: "text", label: "Text", icon: Type },
-              { id: "date", label: "Today's Date", icon: Calendar },
-              { id: "stamp", label: activeStamp ? `Sign (${activeStamp.label})` : "Signature / Stamp", icon: PenTool },
-              { id: "whiteout", label: "Whiteout", icon: Eraser },
-              { id: "redact", label: "True Redact", icon: EyeOff },
-            ].map((item) => {
-              const Icon = item.icon;
-              const active = activeTool === item.id;
-              return (
-                <button
-                  key={item.id}
-                  title={active ? "Click again or press Esc to turn off" : undefined}
-                  onClick={() => {
-                    if (active) {
-                      onSetActiveTool("select");
-                      return;
-                    }
-                    if (item.id === "stamp" && !activeStamp) {
-                      onOpenStampModal();
-                    }
-                    onSetActiveTool(item.id as ActiveTool);
-                  }}
-                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
-                    active
-                      ? item.id === "redact"
-                        ? "bg-rose-600 text-white"
-                        : item.id === "highlight"
-                          ? "bg-amber-500 text-slate-950"
-                          : "bg-sky-600 text-white"
-                      : "bg-slate-800 hover:bg-slate-700 text-slate-200"
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-
+        <div className="shrink-0 bg-slate-900/90 border-b border-slate-800 px-3 py-1.5 space-y-1.5 select-none">
+          <div className="flex items-center justify-center gap-2 overflow-x-auto no-scrollbar">
             <button
-              onClick={onOpenStampModal}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs cursor-pointer"
+              onClick={() => onSetActiveTool("select")}
+              title="Select / Move / Scroll (Esc)"
+              className={`h-8 px-2.5 flex items-center gap-1.5 rounded-md border text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
+                activeTool === "select"
+                  ? "bg-sky-600/25 text-sky-300 border-sky-500/40"
+                  : "bg-slate-800/90 hover:bg-slate-700/90 border-slate-700/70 text-slate-200"
+              }`}
             >
-              <Stamp className="w-3.5 h-3.5 text-amber-400" />
-              <span>Stamps…</span>
+              <MousePointer2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Select</span>
             </button>
 
-            <div className="h-4 w-px bg-slate-700 mx-1" />
+            {/* Draw & Highlight */}
+            <div className="h-8 flex items-center rounded-md bg-slate-800/90 border border-slate-700/70 overflow-hidden divide-x divide-slate-700/70 shrink-0">
+              {[
+                { id: "highlight", label: "Highlight", icon: Highlighter },
+                { id: "line", label: "Line", icon: Minus },
+                { id: "rectangle", label: "Rectangle", icon: Square },
+                { id: "circle", label: "Circle", icon: Circle },
+              ].map((item) => {
+                const Icon = item.icon;
+                const active = activeTool === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    title={active ? "Click again or press Esc to turn off" : item.label}
+                    onClick={() => onSetActiveTool(active ? "select" : (item.id as ActiveTool))}
+                    className={`h-full px-2.5 flex items-center gap-1.5 text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
+                      active
+                        ? item.id === "highlight"
+                          ? "bg-amber-500 text-slate-950"
+                          : "bg-sky-600 text-white"
+                        : "text-slate-200 hover:bg-slate-700/90"
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Text & Sign */}
+            <div className="h-8 flex items-center rounded-md bg-slate-800/90 border border-slate-700/70 overflow-hidden divide-x divide-slate-700/70 shrink-0">
+              <button
+                title={activeTool === "text" ? "Click again or press Esc to turn off" : "Insert Text Box"}
+                onClick={() => onSetActiveTool(activeTool === "text" ? "select" : "text")}
+                className={`h-full px-2.5 flex items-center gap-1.5 text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
+                  activeTool === "text"
+                    ? "bg-sky-600 text-white"
+                    : "text-slate-200 hover:bg-slate-700/90"
+                }`}
+              >
+                <Type className="w-3.5 h-3.5 shrink-0" />
+                <span>Text</span>
+              </button>
+
+              <button
+                title={activeTool === "date" ? "Click again or press Esc to turn off" : "Insert Today's Date"}
+                onClick={() => onSetActiveTool(activeTool === "date" ? "select" : "date")}
+                className={`h-full px-2.5 flex items-center gap-1.5 text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
+                  activeTool === "date"
+                    ? "bg-sky-600 text-white"
+                    : "text-slate-200 hover:bg-slate-700/90"
+                }`}
+              >
+                <Calendar className="w-3.5 h-3.5 shrink-0" />
+                <span>Date</span>
+              </button>
+
+              <button
+                title={activeTool === "stamp" ? "Click again or press Esc to turn off" : "Place Signature or Stamp"}
+                onClick={() => {
+                  if (activeTool === "stamp") {
+                    onSetActiveTool("select");
+                    return;
+                  }
+                  if (!activeStamp) {
+                    onOpenStampModal();
+                  }
+                  onSetActiveTool("stamp");
+                }}
+                className={`h-full px-2.5 flex items-center gap-1.5 text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
+                  activeTool === "stamp"
+                    ? "bg-sky-600 text-white"
+                    : "text-slate-200 hover:bg-slate-700/90"
+                }`}
+              >
+                <PenTool className="w-3.5 h-3.5 shrink-0" />
+                <span className="max-w-28 truncate">
+                  {activeStamp ? `Sign (${activeStamp.label})` : "Sign"}
+                </span>
+              </button>
+
+              <button
+                onClick={onOpenStampModal}
+                title="Manage Signatures & Stamps"
+                className="h-full px-2.5 flex items-center gap-1.5 text-xs font-medium leading-none whitespace-nowrap shrink-0 text-slate-300 hover:text-white hover:bg-slate-700/90 transition cursor-pointer"
+              >
+                <Stamp className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>Stamps</span>
+              </button>
+            </div>
+
+            {/* Cover & Redact */}
+            <div className="h-8 flex items-center rounded-md bg-slate-800/90 border border-slate-700/70 overflow-hidden divide-x divide-slate-700/70 shrink-0">
+              <button
+                title={activeTool === "whiteout" ? "Click again or press Esc to turn off" : "Whiteout Box"}
+                onClick={() => onSetActiveTool(activeTool === "whiteout" ? "select" : "whiteout")}
+                className={`h-full px-2.5 flex items-center gap-1.5 text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
+                  activeTool === "whiteout"
+                    ? "bg-sky-600 text-white"
+                    : "text-slate-200 hover:bg-slate-700/90"
+                }`}
+              >
+                <Eraser className="w-3.5 h-3.5 shrink-0" />
+                <span>Whiteout</span>
+              </button>
+
+              <button
+                title={
+                  activeTool === "redact"
+                    ? "Click again or press Esc to turn off"
+                    : "True Redact — permanently strips content underneath"
+                }
+                onClick={() => onSetActiveTool(activeTool === "redact" ? "select" : "redact")}
+                className={`h-full px-2.5 flex items-center gap-1.5 text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
+                  activeTool === "redact"
+                    ? "bg-rose-600 text-white"
+                    : "text-slate-200 hover:bg-slate-700/90"
+                }`}
+              >
+                <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                <span>Redact</span>
+              </button>
+            </div>
 
             <label
               title="Permanently locks form fields, signatures, and edits into the PDF when saving so nothing can be moved or changed later"
-              className="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer px-1.5"
+              className="h-8 px-2.5 flex items-center gap-1.5 rounded-md bg-slate-800/70 border border-slate-700/60 text-xs font-medium leading-none text-slate-300 hover:text-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <input
                 type="checkbox"
@@ -1106,14 +1192,14 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
                 onChange={onToggleFlattenOnSave}
                 className="rounded border-slate-600 bg-slate-800 text-sky-500"
               />
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Lock in All Changes</span>
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span>Lock Edits</span>
             </label>
           </div>
 
           {/* Contextual Highlight / Shape Controls */}
           {(activeTool === "highlight" || selectedAnnInfo?.ann.kind === "highlight") && (
-            <div className="flex items-center justify-center gap-2 pt-1 border-t border-slate-800/80 text-[11px] text-slate-300">
+            <div className="flex items-center justify-center gap-2 pt-1.5 border-t border-slate-800/80 text-xs text-slate-300">
               <span className="text-slate-400">Highlight Color:</span>
               {HIGHLIGHT_SWATCHES.map((s) => {
                 const current =
@@ -1133,7 +1219,7 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
                       }
                     }}
                     style={{ backgroundColor: s.color }}
-                    className={`w-5 h-5 rounded-full border-2 cursor-pointer ${
+                    className={`w-5 h-5 rounded-full border-2 cursor-pointer transition ${
                       current === s.color ? "border-white scale-110" : "border-slate-700"
                     }`}
                   />
@@ -1149,7 +1235,7 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
             selectedAnnInfo?.ann.kind === "line" ||
             selectedAnnInfo?.ann.kind === "rectangle" ||
             selectedAnnInfo?.ann.kind === "circle") && (
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-1 border-t border-slate-800/80 text-[11px] text-slate-300">
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-1.5 border-t border-slate-800/80 text-xs text-slate-300">
               <div className="flex items-center gap-1.5">
                 <span className="text-slate-400">Color:</span>
                 {SHAPE_SWATCHES.map((s) => {
@@ -1175,7 +1261,7 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
                         }
                       }}
                       style={{ backgroundColor: s.color }}
-                      className={`w-5 h-5 rounded-full border-2 cursor-pointer ${
+                      className={`w-5 h-5 rounded-full border-2 cursor-pointer transition ${
                         current === s.color ? "border-white scale-110" : "border-slate-700"
                       }`}
                     />
@@ -1187,7 +1273,7 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
                 activeTool === "circle" ||
                 selectedAnnInfo?.ann.kind === "rectangle" ||
                 selectedAnnInfo?.ann.kind === "circle") && (
-                <div className="flex items-center gap-1 bg-slate-800 rounded-lg p-0.5 border border-slate-700">
+                <div className="h-7 flex items-center rounded-md bg-slate-800/90 border border-slate-700/70 overflow-hidden divide-x divide-slate-700/70">
                   {(() => {
                     const selBox =
                       selectedAnnInfo &&
@@ -1207,8 +1293,8 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
                               });
                             }
                           }}
-                          className={`px-2 py-0.5 rounded-md cursor-pointer ${
-                            !isFilled ? "bg-sky-600 text-white" : "text-slate-300 hover:text-white"
+                          className={`h-full px-2.5 text-xs font-medium leading-none cursor-pointer transition ${
+                            !isFilled ? "bg-sky-600 text-white" : "text-slate-300 hover:bg-slate-700/90 hover:text-white"
                           }`}
                         >
                           Outline
@@ -1224,8 +1310,8 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
                               });
                             }
                           }}
-                          className={`px-2 py-0.5 rounded-md cursor-pointer ${
-                            isFilled ? "bg-sky-600 text-white" : "text-slate-300 hover:text-white"
+                          className={`h-full px-2.5 text-xs font-medium leading-none cursor-pointer transition ${
+                            isFilled ? "bg-sky-600 text-white" : "text-slate-300 hover:bg-slate-700/90 hover:text-white"
                           }`}
                         >
                           Shaded Fill
@@ -1236,7 +1322,7 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
                 </div>
               )}
 
-              <div className="flex items-center gap-1 bg-slate-800 rounded-lg p-0.5 border border-slate-700">
+              <div className="h-7 flex items-center rounded-md bg-slate-800/90 border border-slate-700/70 overflow-hidden divide-x divide-slate-700/70">
                 {STROKE_OPTIONS.map((opt) => {
                   const selShape =
                     selectedAnnInfo &&
@@ -1259,10 +1345,10 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
                           });
                         }
                       }}
-                      className={`px-2 py-0.5 rounded-md cursor-pointer ${
+                      className={`h-full px-2.5 text-xs font-medium leading-none cursor-pointer transition ${
                         currentW === opt.value
                           ? "bg-sky-600 text-white"
-                          : "text-slate-300 hover:text-white"
+                          : "text-slate-300 hover:bg-slate-700/90 hover:text-white"
                       }`}
                     >
                       {opt.label}
