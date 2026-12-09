@@ -52,7 +52,8 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
 }) => {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [isVisible, setIsVisible] = useState(false);
+  const [isVisible, setIsVisible] = useState(pageNumber <= 2);
+  const [renderError, setRenderError] = useState<string | null>(null);
 
   const [drawBox, setDrawBox] = useState<{
     startX: number;
@@ -101,20 +102,31 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
     const canvas = canvasRef.current;
     if (!canvas) return;
     let cancelled = false;
+    let cancelTask: (() => void) | null = null;
     const dpr = Math.min(window.devicePixelRatio || 1, 2.2);
 
+    setRenderError(null);
     (async () => {
       try {
-        await renderBasePageToCanvas(sources, page, canvas, Math.round(displayWidthPx * dpr));
-      } catch {
+        await renderBasePageToCanvas(sources, page, canvas, Math.round(displayWidthPx * dpr), {
+          isCancelled: () => cancelled,
+          onCancelReady: (fn) => {
+            cancelTask = fn;
+          },
+        });
+      } catch (err) {
         if (!cancelled) {
-          // ignore stale cancel
+          const msg = err instanceof Error ? err.message : String(err);
+          if (!/RenderingCancelledException/i.test(msg)) {
+            setRenderError(msg);
+          }
         }
       }
     })();
 
     return () => {
       cancelled = true;
+      cancelTask?.();
     };
   }, [isVisible, renderKey, sources, page, displayWidthPx]);
 
@@ -252,6 +264,17 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
       }`}
     >
       <canvas ref={canvasRef} className="w-full h-full block pointer-events-none" />
+
+      {renderError && (
+        <div className="absolute inset-0 flex items-center justify-center bg-slate-100 p-6 text-center">
+          <div className="max-w-sm space-y-1 text-slate-700">
+            <p className="text-xs font-semibold text-rose-700">
+              Could not render Page {pageNumber}
+            </p>
+            <p className="text-[11px] text-slate-500 break-words">{renderError}</p>
+          </div>
+        </div>
+      )}
 
       {/* Interactive Annotations Overlay */}
       {page.annotations.map((ann) => {

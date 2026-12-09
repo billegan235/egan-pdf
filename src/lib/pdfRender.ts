@@ -3,9 +3,16 @@ import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { PDFDocument } from "pdf-lib";
 import type { PageAnnotation, PageRef, SourceAsset } from "../types/pdf";
 import { enhanceScanImageData, isBlankImageData, type ScanEnhanceOptions } from "./imageOps";
-import { buildPdfBytes, getEffectivePageSize, normalizeRotation } from "./pdfEngine";
+import { buildPdfBytes, getEffectivePageSize, nextId, normalizeRotation } from "./pdfEngine";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
+
+function getPdfAssetUrl(subpath: string): string | undefined {
+  if (typeof window === "undefined" || window.location.protocol === "about:") {
+    return undefined;
+  }
+  return new URL(`./pdfjs/${subpath}/`, window.location.href).href;
+}
 
 const pdfDocCache = new Map<string, Promise<pdfjsLib.PDFDocumentProxy>>();
 
@@ -29,14 +36,48 @@ async function getPdfProxy(source: SourceAsset): Promise<pdfjsLib.PDFDocumentPro
   if (existing) return existing;
 
   // Always pass a copy so pdf.js worker transfer never detaches our immutable source bytes
+  const cMapUrl = getPdfAssetUrl("cmaps");
+  const standardFontDataUrl = getPdfAssetUrl("standard_fonts");
   const loadingTask = pdfjsLib.getDocument({
     data: source.bytes.slice(),
     useWorkerFetch: false,
     isEvalSupported: false,
+    ...(cMapUrl ? { cMapUrl, cMapPacked: true } : {}),
+    ...(standardFontDataUrl ? { standardFontDataUrl } : {}),
   });
   const promise = loadingTask.promise;
   pdfDocCache.set(source.id, promise);
   return promise;
+}
+
+export async function loadPdfPagesFallback(sourceId: string, bytes: Uint8Array): Promise<PageRef[]> {
+  const cMapUrl = getPdfAssetUrl("cmaps");
+  const standardFontDataUrl = getPdfAssetUrl("standard_fonts");
+  const loadingTask = pdfjsLib.getDocument({
+    data: bytes.slice(),
+    useWorkerFetch: false,
+    isEvalSupported: false,
+    ...(cMapUrl ? { cMapUrl, cMapPacked: true } : {}),
+    ...(standardFontDataUrl ? { standardFontDataUrl } : {}),
+  });
+  const proxy = await loadingTask.promise;
+  const pages: PageRef[] = [];
+  for (let i = 1; i <= proxy.numPages; i++) {
+    const p = await proxy.getPage(i);
+    const vp = p.getViewport({ scale: 1 });
+    pages.push({
+      id: nextId("pg"),
+      sourceId,
+      sourcePageIndex: i - 1,
+      baseRotation: normalizeRotation(p.rotate || 0),
+      rotationDelta: 0,
+      widthPt: vp.width,
+      heightPt: vp.height,
+      annotations: [],
+    });
+  }
+  await proxy.destroy();
+  return pages;
 }
 
 function loadImageElement(bytes: Uint8Array, mimeType: string): Promise<HTMLImageElement> {
@@ -65,15 +106,21 @@ function loadImageDataUrl(dataUrl: string): Promise<HTMLImageElement> {
   });
 }
 
+export interface RenderOptions {
+  isCancelled?: () => boolean;
+  onCancelReady?: (cancel: () => void) => void;
+}
+
 /**
- * Renders a PageRef's base content (either enhanced scan, image asset, or PDF page)
- * onto the given canvas at exact pixel dimensions (widthPx x heightPx).
+ * Renders a PageRef's base content onto an offscreen canvas first and blits atomically
+ * onto the target canvas, preventing blank flashes and pdf.js same-canvas collisions.
  */
 export async function renderBasePageToCanvas(
   sources: Map<string, SourceAsset>,
   pageRef: PageRef,
   canvas: HTMLCanvasElement,
-  targetPixelWidth: number
+  targetPixelWidth: number,
+  options?: RenderOptions
 ): Promise<void> {
   const source = sources.get(pageRef.sourceId);
   if (!source) {
@@ -85,50 +132,71 @@ export async function renderBasePageToCanvas(
   const pxW = Math.max(1, Math.round(targetPixelWidth));
   const pxH = Math.max(1, Math.round(pxW * aspect));
 
-  canvas.width = pxW;
-  canvas.height = pxH;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
+  const scratch = document.createElement("canvas");
+  scratch.width = pxW;
+  scratch.height = pxH;
+  const scratchCtx = scratch.getContext("2d");
+  if (!scratchCtx) return;
 
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, pxW, pxH);
+  scratchCtx.fillStyle = "#ffffff";
+  scratchCtx.fillRect(0, 0, pxW, pxH);
 
   if (pageRef.enhancedImageBytes || source.kind === "image") {
     const bytes = pageRef.enhancedImageBytes ?? source.bytes;
     const mime = pageRef.enhancedMime ?? source.mimeType;
     const img = await loadImageElement(bytes, mime);
+    if (options?.isCancelled?.()) return;
 
-    ctx.save();
+    scratchCtx.save();
     if (pageRef.enhancedImageBytes) {
-      // Enhanced image was already rendered in upright orientation when captured
       const scale = Math.min(pxW / img.width, pxH / img.height);
       const dw = img.width * scale;
       const dh = img.height * scale;
-      ctx.drawImage(img, (pxW - dw) / 2, (pxH - dh) / 2, dw, dh);
+      scratchCtx.drawImage(img, (pxW - dw) / 2, (pxH - dh) / 2, dw, dh);
     } else {
-      ctx.translate(pxW / 2, pxH / 2);
-      ctx.rotate((pageRef.rotationDelta * Math.PI) / 180);
+      scratchCtx.translate(pxW / 2, pxH / 2);
+      scratchCtx.rotate((pageRef.rotationDelta * Math.PI) / 180);
       const boxW = pageRef.rotationDelta === 90 || pageRef.rotationDelta === 270 ? pxH : pxW;
       const boxH = pageRef.rotationDelta === 90 || pageRef.rotationDelta === 270 ? pxW : pxH;
       const scale = Math.min(boxW / img.width, boxH / img.height);
       const dw = img.width * scale;
       const dh = img.height * scale;
-      ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
+      scratchCtx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
     }
-    ctx.restore();
-    return;
+    scratchCtx.restore();
+  } else {
+    const proxy = await getPdfProxy(source);
+    if (options?.isCancelled?.()) return;
+    const pdfPage = await proxy.getPage(pageRef.sourcePageIndex + 1);
+    if (options?.isCancelled?.()) return;
+    const totalRot = normalizeRotation(pageRef.baseRotation + pageRef.rotationDelta);
+    const baseViewport = pdfPage.getViewport({ scale: 1, rotation: totalRot });
+    const renderScale = pxW / baseViewport.width;
+    const viewport = pdfPage.getViewport({ scale: renderScale, rotation: totalRot });
+
+    scratch.width = Math.max(1, Math.round(viewport.width));
+    scratch.height = Math.max(1, Math.round(viewport.height));
+    scratchCtx.fillStyle = "#ffffff";
+    scratchCtx.fillRect(0, 0, scratch.width, scratch.height);
+
+    const renderTask = pdfPage.render({ canvasContext: scratchCtx, viewport });
+    options?.onCancelReady?.(() => {
+      try {
+        renderTask.cancel();
+      } catch {
+        // ignore
+      }
+    });
+    await renderTask.promise;
+    if (options?.isCancelled?.()) return;
   }
 
-  const proxy = await getPdfProxy(source);
-  const pdfPage = await proxy.getPage(pageRef.sourcePageIndex + 1);
-  const totalRot = normalizeRotation(pageRef.baseRotation + pageRef.rotationDelta);
-  const baseViewport = pdfPage.getViewport({ scale: 1, rotation: totalRot });
-  const renderScale = pxW / baseViewport.width;
-  const viewport = pdfPage.getViewport({ scale: renderScale, rotation: totalRot });
-
-  canvas.width = Math.max(1, Math.round(viewport.width));
-  canvas.height = Math.max(1, Math.round(viewport.height));
-  await pdfPage.render({ canvasContext: ctx, viewport }).promise;
+  canvas.width = scratch.width;
+  canvas.height = scratch.height;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.drawImage(scratch, 0, 0);
+  }
 }
 
 export async function paintAnnotationsOnCanvas(

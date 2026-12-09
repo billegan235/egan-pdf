@@ -65,7 +65,14 @@ function detectMimeAndKind(filePath: string): { kind: "pdf" | "image"; mimeType:
 
 function dispatchExternalFile(filePath: string): void {
   if (!filePath || !fs.existsSync(filePath)) return;
-  if (!mainWindow || !rendererReady) {
+  if (!mainWindow) {
+    pendingFilePaths.push(filePath);
+    if (app.isReady()) {
+      createWindow();
+    }
+    return;
+  }
+  if (!rendererReady) {
     pendingFilePaths.push(filePath);
     return;
   }

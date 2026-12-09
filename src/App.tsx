@@ -23,6 +23,7 @@ import {
 import {
   clearPdfRenderCache,
   compressPdfToTargetMb,
+  loadPdfPagesFallback,
   rasterizePageForRedactionOrExport,
 } from "./lib/pdfRender";
 import type {
@@ -156,7 +157,12 @@ export function App() {
           bytes,
           mimeType: "application/pdf",
         };
-        const loadedPages = await loadPdfPages(srcId, bytes);
+        let loadedPages: PageRef[];
+        try {
+          loadedPages = await loadPdfPages(srcId, bytes);
+        } catch {
+          loadedPages = await loadPdfPagesFallback(srcId, bytes);
+        }
         setSources(new Map([[srcId, asset]]));
         setPages(loadedPages);
         setCutAfterIndices([]);
@@ -186,14 +192,19 @@ export function App() {
   useEffect(() => {
     (async () => {
       if (!window.clearPdf) return;
-      const [loadedStamps, encStatus] = await Promise.all([
-        window.clearPdf.loadStamps(),
-        window.clearPdf.encompass.getStatus(),
-      ]);
-      setStamps(loadedStamps);
-      if (loadedStamps.length > 0) setActiveStampId(loadedStamps[0].id);
-      setEncompassConnected(encStatus.configured);
-      window.clearPdf.signalRendererReady();
+      try {
+        const [loadedStamps, encStatus] = await Promise.all([
+          window.clearPdf.loadStamps(),
+          window.clearPdf.encompass.getStatus(),
+        ]);
+        setStamps(loadedStamps);
+        if (loadedStamps.length > 0) setActiveStampId(loadedStamps[0].id);
+        setEncompassConnected(encStatus.configured);
+      } catch {
+        // Still allow PDFs to open even if local settings failed to load
+      } finally {
+        window.clearPdf.signalRendererReady();
+      }
     })();
   }, []);
 
