@@ -2,12 +2,16 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Building2,
   Calendar,
+  Circle,
   Eraser,
   EyeOff,
   FilePlus2,
   FolderOpen,
+  Highlighter,
+  Minus,
   PenTool,
   ShieldCheck,
+  Square,
   Stamp,
   Trash2,
   Type,
@@ -18,6 +22,67 @@ import type { ActiveTool, PageAnnotation, PageRef, SourceAsset } from "../types/
 import { getEffectivePageSize, nextId } from "../lib/pdfEngine";
 import { renderBasePageToCanvas } from "../lib/pdfRender";
 
+const HIGHLIGHT_SWATCHES = [
+  { label: "Yellow", color: "#fde047" },
+  { label: "Green", color: "#86efac" },
+  { label: "Pink", color: "#f9a8d4" },
+  { label: "Blue", color: "#93c5fd" },
+  { label: "Orange", color: "#fdba74" },
+];
+
+const SHAPE_SWATCHES = [
+  { label: "Red", color: "#dc2626" },
+  { label: "Blue", color: "#2563eb" },
+  { label: "Green", color: "#16a34a" },
+  { label: "Amber", color: "#d97706" },
+  { label: "Dark", color: "#0f172a" },
+];
+
+const STROKE_OPTIONS = [
+  { label: "Thin", value: 1.5 },
+  { label: "Med", value: 2.5 },
+  { label: "Bold", value: 4.5 },
+];
+
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace("#", "");
+  if (clean.length !== 6) return `rgba(220, 38, 38, ${alpha})`;
+  const n = parseInt(clean, 16);
+  if (Number.isNaN(n)) return `rgba(220, 38, 38, ${alpha})`;
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
+
+function computeSnappedEnd(
+  tool: ActiveTool,
+  startX: number,
+  startY: number,
+  currX: number,
+  currY: number,
+  shiftKey: boolean,
+  aspectRatio: number
+): { x2: number; y2: number } {
+  if (!shiftKey) return { x2: currX, y2: currY };
+  const dx = currX - startX;
+  const dy = (currY - startY) * aspectRatio;
+  if (tool === "line") {
+    const angle = Math.atan2(dy, dx);
+    const snappedAngle = Math.round(angle / (Math.PI / 4)) * (Math.PI / 4);
+    const len = Math.hypot(dx, dy);
+    return {
+      x2: Math.max(0, Math.min(1, startX + Math.cos(snappedAngle) * len)),
+      y2: Math.max(0, Math.min(1, startY + (Math.sin(snappedAngle) * len) / aspectRatio)),
+    };
+  }
+  if (tool === "rectangle" || tool === "circle") {
+    const size = Math.max(Math.abs(dx), Math.abs(dy));
+    return {
+      x2: Math.max(0, Math.min(1, startX + (dx >= 0 ? size : -size))),
+      y2: Math.max(0, Math.min(1, startY + (dy >= 0 ? size : -size) / aspectRatio)),
+    };
+  }
+  return { x2: currX, y2: currY };
+}
+
 interface PageCanvasProps {
   page: PageRef;
   pageNumber: number;
@@ -25,6 +90,10 @@ interface PageCanvasProps {
   displayWidthPx: number;
   activeTool: ActiveTool;
   activeStamp: SavedStamp | null;
+  highlightColor: string;
+  shapeColor: string;
+  shapeFilled: boolean;
+  shapeStrokeWidth: number;
   selectedAnnId: string | null;
   onSelectAnn: (id: string | null) => void;
   onAddAnnotation: (pageId: string, ann: PageAnnotation) => void;
@@ -41,6 +110,10 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
   displayWidthPx,
   activeTool,
   activeStamp,
+  highlightColor,
+  shapeColor,
+  shapeFilled,
+  shapeStrokeWidth,
   selectedAnnId,
   onSelectAnn,
   onAddAnnotation,
@@ -59,14 +132,26 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
     startY: number;
     currX: number;
     currY: number;
+    shiftKey: boolean;
   } | null>(null);
 
   const [dragMove, setDragMove] = useState<{
     annId: string;
+    isLine: boolean;
     startClientX: number;
     startClientY: number;
     origX: number;
     origY: number;
+    origX2?: number;
+    origY2?: number;
+  } | null>(null);
+
+  const [resizeDrag, setResizeDrag] = useState<{
+    annId: string;
+    startClientX: number;
+    startClientY: number;
+    origWidth: number;
+    origHeight: number;
   } | null>(null);
 
   const [editingAnnId, setEditingAnnId] = useState<string | null>(null);
@@ -143,8 +228,21 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
     onSelectAnn(null);
     const pt = toNorm(e.clientX, e.clientY);
 
-    if (activeTool === "whiteout" || activeTool === "redact") {
-      setDrawBox({ startX: pt.x, startY: pt.y, currX: pt.x, currY: pt.y });
+    if (
+      activeTool === "whiteout" ||
+      activeTool === "redact" ||
+      activeTool === "highlight" ||
+      activeTool === "line" ||
+      activeTool === "rectangle" ||
+      activeTool === "circle"
+    ) {
+      setDrawBox({
+        startX: pt.x,
+        startY: pt.y,
+        currX: pt.x,
+        currY: pt.y,
+        shiftKey: e.shiftKey,
+      });
       return;
     }
 
@@ -210,26 +308,106 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (drawBox) {
       const pt = toNorm(e.clientX, e.clientY);
-      setDrawBox((prev) => (prev ? { ...prev, currX: pt.x, currY: pt.y } : null));
+      setDrawBox((prev) =>
+        prev ? { ...prev, currX: pt.x, currY: pt.y, shiftKey: e.shiftKey } : null
+      );
+    } else if (resizeDrag) {
+      const rect = wrapperRef.current!.getBoundingClientRect();
+      const dx = (e.clientX - resizeDrag.startClientX) / rect.width;
+      const dy = (e.clientY - resizeDrag.startClientY) / rect.height;
+      onUpdateAnnotation(page.id, resizeDrag.annId, {
+        width: Math.max(0.015, Math.min(0.95, resizeDrag.origWidth + dx)),
+        height: Math.max(0.01, Math.min(0.95, resizeDrag.origHeight + dy)),
+      });
     } else if (dragMove) {
       const rect = wrapperRef.current!.getBoundingClientRect();
       const dx = (e.clientX - dragMove.startClientX) / rect.width;
       const dy = (e.clientY - dragMove.startClientY) / rect.height;
-      onUpdateAnnotation(page.id, dragMove.annId, {
-        x: Math.max(0, Math.min(0.95, dragMove.origX + dx)),
-        y: Math.max(0, Math.min(0.95, dragMove.origY + dy)),
-      });
+      if (dragMove.isLine && dragMove.origX2 !== undefined && dragMove.origY2 !== undefined) {
+        onUpdateAnnotation(page.id, dragMove.annId, {
+          x: Math.max(0, Math.min(1, dragMove.origX + dx)),
+          y: Math.max(0, Math.min(1, dragMove.origY + dy)),
+          x2: Math.max(0, Math.min(1, dragMove.origX2 + dx)),
+          y2: Math.max(0, Math.min(1, dragMove.origY2 + dy)),
+        });
+      } else {
+        onUpdateAnnotation(page.id, dragMove.annId, {
+          x: Math.max(0, Math.min(0.95, dragMove.origX + dx)),
+          y: Math.max(0, Math.min(0.95, dragMove.origY + dy)),
+        });
+      }
     }
   };
 
   const handleMouseUp = () => {
     if (drawBox) {
-      const x = Math.min(drawBox.startX, drawBox.currX);
-      const y = Math.min(drawBox.startY, drawBox.currY);
-      const width = Math.abs(drawBox.currX - drawBox.startX);
-      const height = Math.abs(drawBox.currY - drawBox.startY);
+      const aspect = displayHeightPx / Math.max(1, displayWidthPx);
+      const { x2, y2 } = computeSnappedEnd(
+        activeTool,
+        drawBox.startX,
+        drawBox.startY,
+        drawBox.currX,
+        drawBox.currY,
+        drawBox.shiftKey,
+        aspect
+      );
+      const x = Math.min(drawBox.startX, x2);
+      const y = Math.min(drawBox.startY, y2);
+      const width = Math.abs(x2 - drawBox.startX);
+      const height = Math.abs(y2 - drawBox.startY);
       setDrawBox(null);
-      if (width > 0.015 && height > 0.01) {
+
+      if (activeTool === "line") {
+        if (Math.hypot(x2 - drawBox.startX, y2 - drawBox.startY) > 0.012) {
+          const id = nextId("ann");
+          onAddAnnotation(page.id, {
+            id,
+            kind: "line",
+            x: drawBox.startX,
+            y: drawBox.startY,
+            x2,
+            y2,
+            width,
+            height,
+            color: shapeColor,
+            strokeWidth: shapeStrokeWidth,
+          });
+          onSelectAnn(id);
+        }
+      } else if (activeTool === "highlight") {
+        if (width > 0.008 && height > 0.006) {
+          const id = nextId("ann");
+          onAddAnnotation(page.id, {
+            id,
+            kind: "highlight",
+            x,
+            y,
+            width,
+            height,
+            color: highlightColor,
+            opacity: 0.42,
+          });
+          onSelectAnn(id);
+        }
+      } else if (activeTool === "rectangle" || activeTool === "circle") {
+        if (width > 0.01 && height > 0.01) {
+          const id = nextId("ann");
+          onAddAnnotation(page.id, {
+            id,
+            kind: activeTool,
+            x,
+            y,
+            width,
+            height,
+            color: shapeColor,
+            filled: shapeFilled,
+            fillColor: shapeColor,
+            opacity: 0.22,
+            strokeWidth: shapeStrokeWidth,
+          });
+          onSelectAnn(id);
+        }
+      } else if (width > 0.015 && height > 0.01) {
         const id = nextId("ann");
         onAddAnnotation(page.id, {
           id,
@@ -242,10 +420,24 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
         onSelectAnn(id);
       }
     }
-    if (dragMove) {
-      setDragMove(null);
-    }
+    if (dragMove) setDragMove(null);
+    if (resizeDrag) setResizeDrag(null);
   };
+
+  const isDrawTool =
+    activeTool === "whiteout" ||
+    activeTool === "redact" ||
+    activeTool === "highlight" ||
+    activeTool === "line" ||
+    activeTool === "rectangle" ||
+    activeTool === "circle" ||
+    activeTool === "text" ||
+    activeTool === "date" ||
+    activeTool === "stamp";
+
+  const lineAnnotations = page.annotations.filter((a) => a.kind === "line");
+  const boxAnnotations = page.annotations.filter((a) => a.kind !== "line");
+  const strokePxScale = displayWidthPx / 612;
 
   return (
     <div
@@ -256,12 +448,124 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
       className={`relative mx-auto bg-white shadow-2xl shadow-black/60 rounded-sm overflow-hidden shrink-0 ${
-        activeTool === "whiteout" || activeTool === "redact" || activeTool === "text" || activeTool === "date" || activeTool === "stamp"
-          ? "cursor-crosshair"
-          : ""
+        isDrawTool ? "cursor-crosshair" : ""
       }`}
     >
       <canvas ref={canvasRef} className="w-full h-full block pointer-events-none" />
+
+      {/* SVG Layer for Lines */}
+      {(lineAnnotations.length > 0 || (drawBox && activeTool === "line")) && (
+        <svg
+          width={displayWidthPx}
+          height={displayHeightPx}
+          viewBox={`0 0 ${displayWidthPx} ${displayHeightPx}`}
+          className="absolute inset-0 pointer-events-none"
+        >
+          {lineAnnotations.map((ann) => {
+            const x1 = ann.x * displayWidthPx;
+            const y1 = ann.y * displayHeightPx;
+            const x2 = (ann.x2 ?? ann.x + ann.width) * displayWidthPx;
+            const y2 = (ann.y2 ?? ann.y + ann.height) * displayHeightPx;
+            const isSel = ann.id === selectedAnnId;
+            const sw = Math.max(1.5, (ann.strokeWidth ?? 2.5) * strokePxScale);
+            return (
+              <g key={ann.id} className="pointer-events-auto cursor-move">
+                {isSel && (
+                  <line
+                    x1={x1}
+                    y1={y1}
+                    x2={x2}
+                    y2={y2}
+                    stroke="#38bdf8"
+                    strokeWidth={sw + 6}
+                    strokeLinecap="round"
+                    strokeOpacity={0.45}
+                  />
+                )}
+                <line
+                  x1={x1}
+                  y1={y1}
+                  x2={x2}
+                  y2={y2}
+                  stroke={ann.color || "#dc2626"}
+                  strokeWidth={sw}
+                  strokeLinecap="round"
+                />
+                {/* Wide invisible hit target for easy dragging/selection */}
+                <line
+                  x1={x1}
+                  y1={y1}
+                  x2={x2}
+                  y2={y2}
+                  stroke="transparent"
+                  strokeWidth={14}
+                  onMouseDown={(e) => {
+                    e.stopPropagation();
+                    onSelectAnn(ann.id);
+                    setDragMove({
+                      annId: ann.id,
+                      isLine: true,
+                      startClientX: e.clientX,
+                      startClientY: e.clientY,
+                      origX: ann.x,
+                      origY: ann.y,
+                      origX2: ann.x2 ?? ann.x + ann.width,
+                      origY2: ann.y2 ?? ann.y + ann.height,
+                    });
+                  }}
+                />
+              </g>
+            );
+          })}
+
+          {drawBox && activeTool === "line" && (() => {
+            const aspect = displayHeightPx / Math.max(1, displayWidthPx);
+            const snapped = computeSnappedEnd(
+              "line",
+              drawBox.startX,
+              drawBox.startY,
+              drawBox.currX,
+              drawBox.currY,
+              drawBox.shiftKey,
+              aspect
+            );
+            return (
+              <line
+                x1={drawBox.startX * displayWidthPx}
+                y1={drawBox.startY * displayHeightPx}
+                x2={snapped.x2 * displayWidthPx}
+                y2={snapped.y2 * displayHeightPx}
+                stroke={shapeColor}
+                strokeWidth={Math.max(1.5, shapeStrokeWidth * strokePxScale)}
+                strokeLinecap="round"
+              />
+            );
+          })()}
+        </svg>
+      )}
+
+      {/* Delete button for selected line */}
+      {lineAnnotations
+        .filter((a) => a.id === selectedAnnId)
+        .map((ann) => {
+          const midX = ((ann.x + (ann.x2 ?? ann.x)) / 2) * 100;
+          const midY = ((ann.y + (ann.y2 ?? ann.y)) / 2) * 100;
+          return (
+            <button
+              key={`del-${ann.id}`}
+              style={{ left: `${midX}%`, top: `${midY}%` }}
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onDeleteAnnotation(page.id, ann.id);
+              }}
+              className="absolute -translate-x-1/2 -translate-y-1/2 z-20 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center shadow cursor-pointer"
+              title="Remove line"
+            >
+              <Trash2 className="w-3 h-3" />
+            </button>
+          );
+        })}
 
       {renderError && (
         <div className="absolute inset-0 flex items-center justify-center bg-slate-100 p-6 text-center">
@@ -274,10 +578,20 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
         </div>
       )}
 
-      {/* Interactive Annotations Overlay */}
-      {page.annotations.map((ann) => {
+      {/* Interactive Box Annotations Overlay */}
+      {boxAnnotations.map((ann) => {
         const isSel = ann.id === selectedAnnId;
         const isEditing = ann.id === editingAnnId;
+        const boxStrokePx = Math.max(1.5, (ann.strokeWidth ?? 2.5) * strokePxScale);
+        const resizable =
+          ann.kind === "highlight" ||
+          ann.kind === "rectangle" ||
+          ann.kind === "circle" ||
+          ann.kind === "whiteout" ||
+          ann.kind === "redact" ||
+          ann.kind === "stamp" ||
+          ann.kind === "signature";
+
         return (
           <div
             key={ann.id}
@@ -292,6 +606,7 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
               onSelectAnn(ann.id);
               setDragMove({
                 annId: ann.id,
+                isLine: false,
                 startClientX: e.clientX,
                 startClientY: e.clientY,
                 origX: ann.x,
@@ -310,6 +625,45 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
           >
             {ann.kind === "whiteout" && (
               <div className="w-full h-full bg-white border border-slate-300/60" />
+            )}
+
+            {ann.kind === "highlight" && (
+              <div
+                style={{
+                  backgroundColor: ann.color || "#fde047",
+                  opacity: ann.opacity ?? 0.42,
+                }}
+                className="w-full h-full mix-blend-multiply"
+              />
+            )}
+
+            {ann.kind === "rectangle" && (
+              <div
+                style={{
+                  borderColor: ann.color || "#dc2626",
+                  borderWidth: `${boxStrokePx}px`,
+                  borderStyle: "solid",
+                  backgroundColor: ann.filled
+                    ? hexToRgba(ann.fillColor || ann.color || "#dc2626", ann.opacity ?? 0.22)
+                    : "transparent",
+                }}
+                className="w-full h-full box-border"
+              />
+            )}
+
+            {ann.kind === "circle" && (
+              <svg className="w-full h-full overflow-visible block pointer-events-none">
+                <ellipse
+                  cx="50%"
+                  cy="50%"
+                  rx="50%"
+                  ry="50%"
+                  stroke={ann.color || "#dc2626"}
+                  strokeWidth={boxStrokePx}
+                  fill={ann.filled ? ann.fillColor || ann.color || "#dc2626" : "none"}
+                  fillOpacity={ann.filled ? ann.opacity ?? 0.22 : 0}
+                />
+              </svg>
             )}
 
             {ann.kind === "redact" && (
@@ -364,38 +718,134 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
               ))}
 
             {isSel && (
-              <button
-                onMouseDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onDeleteAnnotation(page.id, ann.id);
-                }}
-                className="absolute -top-3 -right-3 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center shadow cursor-pointer"
-                title="Remove"
-              >
-                <Trash2 className="w-3 h-3" />
-              </button>
+              <>
+                <button
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDeleteAnnotation(page.id, ann.id);
+                  }}
+                  className="absolute -top-3 -right-3 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center shadow cursor-pointer"
+                  title="Remove"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+                {resizable && (
+                  <div
+                    onMouseDown={(e) => {
+                      e.stopPropagation();
+                      setResizeDrag({
+                        annId: ann.id,
+                        startClientX: e.clientX,
+                        startClientY: e.clientY,
+                        origWidth: ann.width,
+                        origHeight: ann.height,
+                      });
+                    }}
+                    title="Drag to resize"
+                    className="absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 rounded-sm bg-sky-500 border border-white shadow cursor-nwse-resize"
+                  />
+                )}
+              </>
             )}
           </div>
         );
       })}
 
-      {/* Live drag rectangle preview for whiteout / redact */}
-      {drawBox && (
-        <div
-          style={{
-            left: `${Math.min(drawBox.startX, drawBox.currX) * 100}%`,
-            top: `${Math.min(drawBox.startY, drawBox.currY) * 100}%`,
-            width: `${Math.abs(drawBox.currX - drawBox.startX) * 100}%`,
-            height: `${Math.abs(drawBox.currY - drawBox.startY) * 100}%`,
-          }}
-          className={`absolute pointer-events-none border-2 ${
-            activeTool === "redact"
-              ? "bg-black/75 border-rose-500"
-              : "bg-white/90 border-sky-500"
-          }`}
-        />
-      )}
+      {/* Live drag preview for highlight, shapes, whiteout, and redact */}
+      {drawBox &&
+        activeTool !== "line" &&
+        (() => {
+          const aspect = displayHeightPx / Math.max(1, displayWidthPx);
+          const snapped = computeSnappedEnd(
+            activeTool,
+            drawBox.startX,
+            drawBox.startY,
+            drawBox.currX,
+            drawBox.currY,
+            drawBox.shiftKey,
+            aspect
+          );
+          const leftPct = Math.min(drawBox.startX, snapped.x2) * 100;
+          const topPct = Math.min(drawBox.startY, snapped.y2) * 100;
+          const widthPct = Math.abs(snapped.x2 - drawBox.startX) * 100;
+          const heightPct = Math.abs(snapped.y2 - drawBox.startY) * 100;
+
+          if (activeTool === "highlight") {
+            return (
+              <div
+                style={{
+                  left: `${leftPct}%`,
+                  top: `${topPct}%`,
+                  width: `${widthPct}%`,
+                  height: `${heightPct}%`,
+                  backgroundColor: highlightColor,
+                  opacity: 0.42,
+                }}
+                className="absolute pointer-events-none mix-blend-multiply"
+              />
+            );
+          }
+
+          if (activeTool === "rectangle") {
+            return (
+              <div
+                style={{
+                  left: `${leftPct}%`,
+                  top: `${topPct}%`,
+                  width: `${widthPct}%`,
+                  height: `${heightPct}%`,
+                  borderColor: shapeColor,
+                  borderWidth: `${Math.max(1.5, shapeStrokeWidth * strokePxScale)}px`,
+                  borderStyle: "solid",
+                  backgroundColor: shapeFilled ? hexToRgba(shapeColor, 0.22) : "transparent",
+                }}
+                className="absolute pointer-events-none box-border"
+              />
+            );
+          }
+
+          if (activeTool === "circle") {
+            return (
+              <svg
+                style={{
+                  left: `${leftPct}%`,
+                  top: `${topPct}%`,
+                  width: `${widthPct}%`,
+                  height: `${heightPct}%`,
+                }}
+                className="absolute pointer-events-none overflow-visible"
+              >
+                <ellipse
+                  cx="50%"
+                  cy="50%"
+                  rx="50%"
+                  ry="50%"
+                  stroke={shapeColor}
+                  strokeWidth={Math.max(1.5, shapeStrokeWidth * strokePxScale)}
+                  fill={shapeFilled ? shapeColor : "none"}
+                  fillOpacity={shapeFilled ? 0.22 : 0}
+                />
+              </svg>
+            );
+          }
+
+          return (
+            <div
+              style={{
+                left: `${leftPct}%`,
+                top: `${topPct}%`,
+                width: `${widthPct}%`,
+                height: `${heightPct}%`,
+              }}
+              className={`absolute pointer-events-none border-2 ${
+                activeTool === "redact"
+                  ? "bg-black/75 border-rose-500"
+                  : "bg-white/90 border-sky-500"
+              }`}
+            />
+          );
+        })()}
 
       {/* Subtle page badge */}
       <div className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-slate-900/75 text-[10px] font-medium text-slate-200 pointer-events-none">
@@ -456,6 +906,19 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
   const [containerWidth, setContainerWidth] = useState(900);
   const [selectedAnnId, setSelectedAnnId] = useState<string | null>(null);
   const [dragKind, setDragKind] = useState<"files" | "tab" | null>(null);
+  const [highlightColor, setHighlightColor] = useState("#fde047");
+  const [shapeColor, setShapeColor] = useState("#dc2626");
+  const [shapeFilled, setShapeFilled] = useState(false);
+  const [shapeStrokeWidth, setShapeStrokeWidth] = useState(2.5);
+
+  const selectedAnnInfo = React.useMemo(() => {
+    if (!selectedAnnId) return null;
+    for (const p of pages) {
+      const ann = p.annotations.find((a) => a.id === selectedAnnId);
+      if (ann) return { pageId: p.id, ann };
+    }
+    return null;
+  }, [pages, selectedAnnId]);
 
   const registerPageEl = useCallback((pageNum: number, el: HTMLDivElement | null) => {
     if (el) pageElMapRef.current.set(pageNum, el);
@@ -578,67 +1041,239 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
     >
       {/* Floating Annotate / Sign Bar */}
       {pages.length > 0 && showAnnotateBar && (
-        <div className="shrink-0 bg-slate-900/95 border-b border-slate-800 px-3 py-1.5 flex flex-wrap items-center justify-center gap-1.5 select-none">
-          {[
-            { id: "text", label: "Text", icon: Type },
-            { id: "date", label: "Today's Date", icon: Calendar },
-            { id: "stamp", label: activeStamp ? `Sign (${activeStamp.label})` : "Signature / Stamp", icon: PenTool },
-            { id: "whiteout", label: "Whiteout", icon: Eraser },
-            { id: "redact", label: "True Redact", icon: EyeOff },
-          ].map((item) => {
-            const Icon = item.icon;
-            const active = activeTool === item.id;
-            return (
-              <button
-                key={item.id}
-                title={active ? "Click again or press Esc to turn off" : undefined}
-                onClick={() => {
-                  if (active) {
-                    onSetActiveTool("select");
-                    return;
-                  }
-                  if (item.id === "stamp" && !activeStamp) {
-                    onOpenStampModal();
-                  }
-                  onSetActiveTool(item.id as ActiveTool);
-                }}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
-                  active
-                    ? item.id === "redact"
-                      ? "bg-rose-600 text-white"
-                      : "bg-sky-600 text-white"
-                    : "bg-slate-800 hover:bg-slate-700 text-slate-200"
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
+        <div className="shrink-0 bg-slate-900/95 border-b border-slate-800 px-3 py-1.5 space-y-1.5 select-none">
+          <div className="flex flex-wrap items-center justify-center gap-1.5">
+            {[
+              { id: "highlight", label: "Highlight", icon: Highlighter },
+              { id: "line", label: "Line", icon: Minus },
+              { id: "rectangle", label: "Rectangle", icon: Square },
+              { id: "circle", label: "Circle", icon: Circle },
+              { id: "text", label: "Text", icon: Type },
+              { id: "date", label: "Today's Date", icon: Calendar },
+              { id: "stamp", label: activeStamp ? `Sign (${activeStamp.label})` : "Signature / Stamp", icon: PenTool },
+              { id: "whiteout", label: "Whiteout", icon: Eraser },
+              { id: "redact", label: "True Redact", icon: EyeOff },
+            ].map((item) => {
+              const Icon = item.icon;
+              const active = activeTool === item.id;
+              return (
+                <button
+                  key={item.id}
+                  title={active ? "Click again or press Esc to turn off" : undefined}
+                  onClick={() => {
+                    if (active) {
+                      onSetActiveTool("select");
+                      return;
+                    }
+                    if (item.id === "stamp" && !activeStamp) {
+                      onOpenStampModal();
+                    }
+                    onSetActiveTool(item.id as ActiveTool);
+                  }}
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
+                    active
+                      ? item.id === "redact"
+                        ? "bg-rose-600 text-white"
+                        : item.id === "highlight"
+                          ? "bg-amber-500 text-slate-950"
+                          : "bg-sky-600 text-white"
+                      : "bg-slate-800 hover:bg-slate-700 text-slate-200"
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
 
-          <button
-            onClick={onOpenStampModal}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs cursor-pointer"
-          >
-            <Stamp className="w-3.5 h-3.5 text-amber-400" />
-            <span>Stamps…</span>
-          </button>
+            <button
+              onClick={onOpenStampModal}
+              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs cursor-pointer"
+            >
+              <Stamp className="w-3.5 h-3.5 text-amber-400" />
+              <span>Stamps…</span>
+            </button>
 
-          <div className="h-4 w-px bg-slate-700 mx-1" />
+            <div className="h-4 w-px bg-slate-700 mx-1" />
 
-          <label
-            title="Permanently locks form fields, signatures, and edits into the PDF when saving so nothing can be moved or changed later"
-            className="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer px-1.5"
-          >
-            <input
-              type="checkbox"
-              checked={flattenOnSave}
-              onChange={onToggleFlattenOnSave}
-              className="rounded border-slate-600 bg-slate-800 text-sky-500"
-            />
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Lock in All Changes</span>
-          </label>
+            <label
+              title="Permanently locks form fields, signatures, and edits into the PDF when saving so nothing can be moved or changed later"
+              className="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer px-1.5"
+            >
+              <input
+                type="checkbox"
+                checked={flattenOnSave}
+                onChange={onToggleFlattenOnSave}
+                className="rounded border-slate-600 bg-slate-800 text-sky-500"
+              />
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Lock in All Changes</span>
+            </label>
+          </div>
+
+          {/* Contextual Highlight / Shape Controls */}
+          {(activeTool === "highlight" || selectedAnnInfo?.ann.kind === "highlight") && (
+            <div className="flex items-center justify-center gap-2 pt-1 border-t border-slate-800/80 text-[11px] text-slate-300">
+              <span className="text-slate-400">Highlight Color:</span>
+              {HIGHLIGHT_SWATCHES.map((s) => {
+                const current =
+                  selectedAnnInfo?.ann.kind === "highlight"
+                    ? selectedAnnInfo.ann.color || "#fde047"
+                    : highlightColor;
+                return (
+                  <button
+                    key={s.color}
+                    title={s.label}
+                    onClick={() => {
+                      setHighlightColor(s.color);
+                      if (selectedAnnInfo?.ann.kind === "highlight") {
+                        onUpdateAnnotation(selectedAnnInfo.pageId, selectedAnnInfo.ann.id, {
+                          color: s.color,
+                        });
+                      }
+                    }}
+                    style={{ backgroundColor: s.color }}
+                    className={`w-5 h-5 rounded-full border-2 cursor-pointer ${
+                      current === s.color ? "border-white scale-110" : "border-slate-700"
+                    }`}
+                  />
+                );
+              })}
+              <span className="text-slate-500 ml-2">Drag across text or area</span>
+            </div>
+          )}
+
+          {(activeTool === "line" ||
+            activeTool === "rectangle" ||
+            activeTool === "circle" ||
+            selectedAnnInfo?.ann.kind === "line" ||
+            selectedAnnInfo?.ann.kind === "rectangle" ||
+            selectedAnnInfo?.ann.kind === "circle") && (
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-1 border-t border-slate-800/80 text-[11px] text-slate-300">
+              <div className="flex items-center gap-1.5">
+                <span className="text-slate-400">Color:</span>
+                {SHAPE_SWATCHES.map((s) => {
+                  const selShape =
+                    selectedAnnInfo &&
+                    (selectedAnnInfo.ann.kind === "line" ||
+                      selectedAnnInfo.ann.kind === "rectangle" ||
+                      selectedAnnInfo.ann.kind === "circle")
+                      ? selectedAnnInfo.ann
+                      : null;
+                  const current = selShape ? selShape.color || "#dc2626" : shapeColor;
+                  return (
+                    <button
+                      key={s.color}
+                      title={s.label}
+                      onClick={() => {
+                        setShapeColor(s.color);
+                        if (selShape && selectedAnnInfo) {
+                          onUpdateAnnotation(selectedAnnInfo.pageId, selShape.id, {
+                            color: s.color,
+                            fillColor: s.color,
+                          });
+                        }
+                      }}
+                      style={{ backgroundColor: s.color }}
+                      className={`w-5 h-5 rounded-full border-2 cursor-pointer ${
+                        current === s.color ? "border-white scale-110" : "border-slate-700"
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+
+              {(activeTool === "rectangle" ||
+                activeTool === "circle" ||
+                selectedAnnInfo?.ann.kind === "rectangle" ||
+                selectedAnnInfo?.ann.kind === "circle") && (
+                <div className="flex items-center gap-1 bg-slate-800 rounded-lg p-0.5 border border-slate-700">
+                  {(() => {
+                    const selBox =
+                      selectedAnnInfo &&
+                      (selectedAnnInfo.ann.kind === "rectangle" ||
+                        selectedAnnInfo.ann.kind === "circle")
+                        ? selectedAnnInfo.ann
+                        : null;
+                    const isFilled = selBox ? Boolean(selBox.filled) : shapeFilled;
+                    return (
+                      <>
+                        <button
+                          onClick={() => {
+                            setShapeFilled(false);
+                            if (selBox && selectedAnnInfo) {
+                              onUpdateAnnotation(selectedAnnInfo.pageId, selBox.id, {
+                                filled: false,
+                              });
+                            }
+                          }}
+                          className={`px-2 py-0.5 rounded-md cursor-pointer ${
+                            !isFilled ? "bg-sky-600 text-white" : "text-slate-300 hover:text-white"
+                          }`}
+                        >
+                          Outline
+                        </button>
+                        <button
+                          onClick={() => {
+                            setShapeFilled(true);
+                            if (selBox && selectedAnnInfo) {
+                              onUpdateAnnotation(selectedAnnInfo.pageId, selBox.id, {
+                                filled: true,
+                                fillColor: selBox.color || shapeColor,
+                                opacity: 0.22,
+                              });
+                            }
+                          }}
+                          className={`px-2 py-0.5 rounded-md cursor-pointer ${
+                            isFilled ? "bg-sky-600 text-white" : "text-slate-300 hover:text-white"
+                          }`}
+                        >
+                          Shaded Fill
+                        </button>
+                      </>
+                    );
+                  })()}
+                </div>
+              )}
+
+              <div className="flex items-center gap-1 bg-slate-800 rounded-lg p-0.5 border border-slate-700">
+                {STROKE_OPTIONS.map((opt) => {
+                  const selShape =
+                    selectedAnnInfo &&
+                    (selectedAnnInfo.ann.kind === "line" ||
+                      selectedAnnInfo.ann.kind === "rectangle" ||
+                      selectedAnnInfo.ann.kind === "circle")
+                      ? selectedAnnInfo.ann
+                      : null;
+                  const currentW = selShape
+                    ? selShape.strokeWidth ?? 2.5
+                    : shapeStrokeWidth;
+                  return (
+                    <button
+                      key={opt.label}
+                      onClick={() => {
+                        setShapeStrokeWidth(opt.value);
+                        if (selShape && selectedAnnInfo) {
+                          onUpdateAnnotation(selectedAnnInfo.pageId, selShape.id, {
+                            strokeWidth: opt.value,
+                          });
+                        }
+                      }}
+                      className={`px-2 py-0.5 rounded-md cursor-pointer ${
+                        currentW === opt.value
+                          ? "bg-sky-600 text-white"
+                          : "text-slate-300 hover:text-white"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <span className="text-slate-500">Hold Shift for straight / square</span>
+            </div>
+          )}
         </div>
       )}
 
@@ -689,6 +1324,10 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
               displayWidthPx={computePageDisplayWidth(page)}
               activeTool={activeTool}
               activeStamp={activeStamp}
+              highlightColor={highlightColor}
+              shapeColor={shapeColor}
+              shapeFilled={shapeFilled}
+              shapeStrokeWidth={shapeStrokeWidth}
               selectedAnnId={selectedAnnId}
               onSelectAnn={setSelectedAnnId}
               onAddAnnotation={onAddAnnotation}

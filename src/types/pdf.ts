@@ -1,4 +1,14 @@
-export type AnnotationKind = "text" | "date" | "signature" | "stamp" | "whiteout" | "redact";
+export type AnnotationKind =
+  | "text"
+  | "date"
+  | "signature"
+  | "stamp"
+  | "whiteout"
+  | "redact"
+  | "highlight"
+  | "line"
+  | "rectangle"
+  | "circle";
 
 export interface PageAnnotation {
   id: string;
@@ -8,9 +18,16 @@ export interface PageAnnotation {
   y: number;
   width: number;
   height: number;
+  /** Optional normalized end point (0..1) for line annotations */
+  x2?: number;
+  y2?: number;
   text?: string;
   fontSize?: number;
   color?: string;
+  filled?: boolean;
+  fillColor?: string;
+  opacity?: number;
+  strokeWidth?: number;
   imageDataUrl?: string;
 }
 
@@ -53,7 +70,17 @@ export interface ActiveLoanContext {
   documentTitle?: string;
 }
 
-export type ActiveTool = "select" | "text" | "date" | "stamp" | "whiteout" | "redact";
+export type ActiveTool =
+  | "select"
+  | "text"
+  | "date"
+  | "stamp"
+  | "whiteout"
+  | "redact"
+  | "highlight"
+  | "line"
+  | "rectangle"
+  | "circle";
 
 export interface DocumentTab {
   id: string;

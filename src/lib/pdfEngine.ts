@@ -181,6 +181,64 @@ async function drawAnnotationsOnUnrotatedPage(
         height: h,
         color: rgb(0, 0, 0),
       });
+    } else if (ann.kind === "highlight") {
+      const c = parseHexColor(ann.color ?? "#fde047");
+      pdfPage.drawRectangle({
+        x,
+        y,
+        width: w,
+        height: h,
+        color: rgb(c.r, c.g, c.b),
+        opacity: ann.opacity ?? 0.36,
+      });
+    } else if (ann.kind === "line") {
+      const c = parseHexColor(ann.color ?? "#dc2626");
+      const startX = ann.x * pageW;
+      const startY = pageH - ann.y * pageH;
+      const endX = (ann.x2 ?? ann.x + ann.width) * pageW;
+      const endY = pageH - (ann.y2 ?? ann.y + ann.height) * pageH;
+      pdfPage.drawLine({
+        start: { x: startX, y: startY },
+        end: { x: endX, y: endY },
+        thickness: ann.strokeWidth ?? 2.5,
+        color: rgb(c.r, c.g, c.b),
+      });
+    } else if (ann.kind === "rectangle") {
+      const stroke = parseHexColor(ann.color ?? "#dc2626");
+      const fill = parseHexColor(ann.fillColor ?? ann.color ?? "#dc2626");
+      pdfPage.drawRectangle({
+        x,
+        y,
+        width: w,
+        height: h,
+        borderColor: rgb(stroke.r, stroke.g, stroke.b),
+        borderWidth: ann.strokeWidth ?? 2.5,
+        borderOpacity: 1,
+        ...(ann.filled
+          ? {
+              color: rgb(fill.r, fill.g, fill.b),
+              opacity: ann.opacity ?? 0.22,
+            }
+          : {}),
+      });
+    } else if (ann.kind === "circle") {
+      const stroke = parseHexColor(ann.color ?? "#dc2626");
+      const fill = parseHexColor(ann.fillColor ?? ann.color ?? "#dc2626");
+      pdfPage.drawEllipse({
+        x: x + w / 2,
+        y: y + h / 2,
+        xScale: Math.max(1, w / 2),
+        yScale: Math.max(1, h / 2),
+        borderColor: rgb(stroke.r, stroke.g, stroke.b),
+        borderWidth: ann.strokeWidth ?? 2.5,
+        borderOpacity: 1,
+        ...(ann.filled
+          ? {
+              color: rgb(fill.r, fill.g, fill.b),
+              opacity: ann.opacity ?? 0.22,
+            }
+          : {}),
+      });
     } else if (ann.kind === "text" || ann.kind === "date") {
       const content = ann.text ?? "";
       if (!content) continue;

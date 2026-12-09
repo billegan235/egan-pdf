@@ -154,4 +154,26 @@ describe("pdfEngine", () => {
     expect(reloaded.getPageCount()).toBe(1);
     expect(reloaded.getForm().getFields()).toHaveLength(0);
   });
+
+  it("exports highlight, line, rectangle, and circle annotations (outline and shaded fill)", async () => {
+    const mainBytes = await makeTestPdf(1);
+    const mainId = nextId("src");
+    const sources = new Map<string, SourceAsset>([
+      [mainId, { id: mainId, kind: "pdf", name: "markup.pdf", bytes: mainBytes, mimeType: "application/pdf" }],
+    ]);
+    const pages = await loadPdfPages(mainId, mainBytes);
+    pages[0].annotations = [
+      { id: "h1", kind: "highlight", x: 0.1, y: 0.1, width: 0.5, height: 0.04, color: "#fde047", opacity: 0.4 },
+      { id: "l1", kind: "line", x: 0.1, y: 0.2, x2: 0.7, y2: 0.25, width: 0.6, height: 0.05, color: "#dc2626", strokeWidth: 2.5 },
+      { id: "r1", kind: "rectangle", x: 0.1, y: 0.3, width: 0.3, height: 0.1, color: "#2563eb", filled: false, strokeWidth: 2 },
+      { id: "r2", kind: "rectangle", x: 0.5, y: 0.3, width: 0.3, height: 0.1, color: "#16a34a", filled: true, fillColor: "#16a34a", opacity: 0.22 },
+      { id: "c1", kind: "circle", x: 0.1, y: 0.5, width: 0.2, height: 0.15, color: "#d97706", filled: false, strokeWidth: 2.5 },
+      { id: "c2", kind: "circle", x: 0.4, y: 0.5, width: 0.2, height: 0.15, color: "#dc2626", filled: true, fillColor: "#dc2626", opacity: 0.22 },
+    ];
+
+    const outBytes = await buildPdfBytes(sources, pages);
+    const reloaded = await PDFDocument.load(outBytes);
+    expect(reloaded.getPageCount()).toBe(1);
+    expect(outBytes.byteLength).toBeGreaterThan(mainBytes.byteLength);
+  });
 });

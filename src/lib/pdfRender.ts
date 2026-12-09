@@ -217,6 +217,65 @@ export async function paintAnnotationsOnCanvas(
     } else if (ann.kind === "redact") {
       ctx.fillStyle = "#000000";
       ctx.fillRect(x, y, w, h);
+    } else if (ann.kind === "highlight") {
+      ctx.save();
+      ctx.globalCompositeOperation = "multiply";
+      ctx.globalAlpha = ann.opacity ?? 0.42;
+      ctx.fillStyle = ann.color || "#fde047";
+      ctx.fillRect(x, y, w, h);
+      ctx.restore();
+    } else if (ann.kind === "line") {
+      const startX = ann.x * widthPx;
+      const startY = ann.y * heightPx;
+      const endX = (ann.x2 ?? ann.x + ann.width) * widthPx;
+      const endY = (ann.y2 ?? ann.y + ann.height) * heightPx;
+      ctx.save();
+      ctx.strokeStyle = ann.color || "#dc2626";
+      ctx.lineWidth = Math.max(1.5, ((ann.strokeWidth ?? 2.5) / 612) * widthPx);
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(startX, startY);
+      ctx.lineTo(endX, endY);
+      ctx.stroke();
+      ctx.restore();
+    } else if (ann.kind === "rectangle") {
+      const col = ann.color || "#dc2626";
+      const lw = Math.max(1.5, ((ann.strokeWidth ?? 2.5) / 612) * widthPx);
+      ctx.save();
+      if (ann.filled) {
+        ctx.globalAlpha = ann.opacity ?? 0.22;
+        ctx.fillStyle = ann.fillColor || col;
+        ctx.fillRect(x, y, w, h);
+      }
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = lw;
+      ctx.strokeRect(x, y, w, h);
+      ctx.restore();
+    } else if (ann.kind === "circle") {
+      const col = ann.color || "#dc2626";
+      const lw = Math.max(1.5, ((ann.strokeWidth ?? 2.5) / 612) * widthPx);
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(
+        x + w / 2,
+        y + h / 2,
+        Math.max(1, w / 2),
+        Math.max(1, h / 2),
+        0,
+        0,
+        Math.PI * 2
+      );
+      if (ann.filled) {
+        ctx.globalAlpha = ann.opacity ?? 0.22;
+        ctx.fillStyle = ann.fillColor || col;
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = lw;
+      ctx.stroke();
+      ctx.restore();
     } else if (ann.kind === "text" || ann.kind === "date") {
       const sizePx = ((ann.fontSize ?? 12) / 612) * widthPx;
       ctx.fillStyle = ann.color || "#0f172a";
