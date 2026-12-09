@@ -32,7 +32,7 @@ export interface PageRef {
   widthPt: number;
   /** Displayed height in points when rotationDelta === 0 */
   heightPt: number;
-  /** Optional cleaned/enhanced raster replacement bytes (from Clean Scan) */
+  /** Optional cleaned/enhanced raster replacement bytes (from Clean Up Doc) */
   enhancedImageBytes?: Uint8Array;
   enhancedMime?: "image/jpeg" | "image/png";
   annotations: PageAnnotation[];
@@ -53,4 +53,22 @@ export interface ActiveLoanContext {
   documentTitle?: string;
 }
 
-export type ActiveTool = "hand" | "select" | "text" | "date" | "stamp" | "whiteout" | "redact";
+export type ActiveTool = "select" | "text" | "date" | "stamp" | "whiteout" | "redact";
+
+export interface DocumentTab {
+  id: string;
+  sources: Map<string, SourceAsset>;
+  pages: PageRef[];
+  cutAfterIndices: number[];
+  undoStack: DocumentSnapshot[];
+  redoStack: DocumentSnapshot[];
+  documentName: string;
+  documentPath: string | null;
+  isDirty: boolean;
+  activeLoan: ActiveLoanContext | null;
+  currentPage: number;
+  zoomMode: "fit-width" | "custom";
+  customZoomScale: number;
+  selectedPageIds: Set<string>;
+  showThumbnails: boolean;
+}

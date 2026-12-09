@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import {
+  AppWindow,
   Building2,
   Download,
   FilePlus2,
@@ -50,6 +51,7 @@ interface TopBarProps {
   onToggleEncompass: () => void;
   onOpenSaveEncompass: () => void;
   onEmail: () => void;
+  onNewWindow?: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -84,6 +86,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleEncompass,
   onOpenSaveEncompass,
   onEmail,
+  onNewWindow,
 }) => {
   const [pageInput, setPageInput] = useState(String(currentPage));
 
@@ -107,12 +110,22 @@ export const TopBar: React.FC<TopBarProps> = ({
       <div className="flex items-center gap-1.5 min-w-0">
         <button
           onClick={onOpen}
-          title="Open PDF (⌘O)"
+          title="Open PDF, Word doc, or photo (⌘O)"
           className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-medium transition cursor-pointer"
         >
           <FolderOpen className="w-3.5 h-3.5 text-sky-400" />
           <span>Open</span>
         </button>
+
+        {onNewWindow && (
+          <button
+            onClick={onNewWindow}
+            title="New Window (⌘N)"
+            className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300 hover:text-sky-300 transition cursor-pointer"
+          >
+            <AppWindow className="w-3.5 h-3.5" />
+          </button>
+        )}
 
         {hasDocument && (
           <>
@@ -136,6 +149,19 @@ export const TopBar: React.FC<TopBarProps> = ({
               <Download className="w-3.5 h-3.5" />
               <span className="hidden xl:inline">Save As</span>
             </button>
+
+            <button
+              onClick={onOpenSaveEncompass}
+              title={
+                activeLoan
+                  ? `Save to Encompass eFolder (${activeLoan.borrowerName}) — ⌘⌥S`
+                  : "Choose Loan & Save to Encompass eFolder (⌘⌥S)"
+              }
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs font-medium transition cursor-pointer"
+            >
+              <FilePlus2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Save to eFolder</span>
+            </button>
           </>
         )}
 
@@ -158,17 +184,6 @@ export const TopBar: React.FC<TopBarProps> = ({
           <Building2 className="w-3.5 h-3.5" />
           <span>Encompass</span>
         </button>
-
-        {hasDocument && activeLoan && (
-          <button
-            onClick={onOpenSaveEncompass}
-            title={`Save directly to Encompass eFolder (${activeLoan.borrowerName})`}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs font-medium transition cursor-pointer"
-          >
-            <FilePlus2 className="w-3.5 h-3.5" />
-            <span className="hidden lg:inline">Save to eFolder</span>
-          </button>
-        )}
       </div>
 
       {/* Center: Navigation, Zoom & Undo */}
@@ -239,7 +254,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       ) : (
         <div className="text-xs font-medium text-slate-400 tracking-wide">
-          Egan PDF — Single-Page Continuous Viewer &amp; Closing Package Editor
+          Egan PDF — Single-Page Continuous Viewer &amp; Document Editor
         </div>
       )}
 
@@ -283,11 +298,11 @@ export const TopBar: React.FC<TopBarProps> = ({
 
           <button
             onClick={onOpenScanCleanup}
-            title="Remove Blank Pages & Clean Scans"
+            title="Clean Up Doc — Remove Blank Pages & Brighten Scans"
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-            <span className="hidden xl:inline">Clean Scan</span>
+            <span className="hidden xl:inline">Clean Up Doc</span>
           </button>
 
           <button

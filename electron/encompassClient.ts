@@ -310,41 +310,105 @@ export class EncompassApiClient {
       const encLoan = encodeURIComponent(loanGuid);
       const encAtt = encodeURIComponent(attachmentId);
 
-      // Try standard v3 endpoint first, fall back to batch attachmentDownloadUrl
+      type DownloadMeta = {
+        url?: string;
+        mediaUrl?: string;
+        attachmentDownloadUrl?: string;
+        downloadUrl?: string;
+        authorizationHeader?: string;
+      };
+
+      const pickDownloadMeta = (json: unknown): DownloadMeta | null => {
+        if (!json || typeof json !== "object") return null;
+        if (Array.isArray(json)) return (json[0] as DownloadMeta | undefined) ?? null;
+        const rec = json as Record<string, unknown>;
+        const data =
+          rec.data && typeof rec.data === "object"
+            ? (rec.data as Record<string, unknown>)
+            : null;
+        const arr =
+          (Array.isArray(rec.attachments) && rec.attachments) ||
+          (Array.isArray(data?.attachments) && data.attachments) ||
+          null;
+        if (arr && arr.length > 0 && arr[0] && typeof arr[0] === "object") {
+          return arr[0] as DownloadMeta;
+        }
+        if (data) return data as DownloadMeta;
+        return rec as DownloadMeta;
+      };
+
+      const extractTarget = (json: unknown): { url?: string; auth?: string } => {
+        const meta = pickDownloadMeta(json);
+        const url = (
+          meta?.url ||
+          meta?.mediaUrl ||
+          meta?.attachmentDownloadUrl ||
+          meta?.downloadUrl ||
+          ""
+        ).trim();
+        const auth = meta?.authorizationHeader?.trim() || undefined;
+        return { url: url || undefined, auth };
+      };
+
+      // Primary: Encompass v3 attachmentDownloadUrl expects { attachments: [attachmentId] }
       let dlUrl: string | undefined;
       let authHeader: string | undefined;
+      let lastError = "";
 
-      const primary = await this.apiFetch<{ url?: string; mediaUrl?: string; authorizationHeader?: string }>(
-        `/encompass/v3/loans/${encLoan}/attachments/${encAtt}/url`,
-        { method: "POST", body: JSON.stringify({}) }
+      const primary = await this.apiFetch<unknown>(
+        `/encompass/v3/loans/${encLoan}/attachmentDownloadUrl`,
+        {
+          method: "POST",
+          body: JSON.stringify({ attachments: [attachmentId] }),
+        }
       );
 
-      if (primary.ok && (primary.data?.url || primary.data?.mediaUrl)) {
-        dlUrl = primary.data.url ?? primary.data.mediaUrl;
-        authHeader = primary.data.authorizationHeader;
+      if (primary.ok) {
+        const picked = extractTarget(primary.data);
+        dlUrl = picked.url;
+        authHeader = picked.auth;
       } else {
-        const fallback = await this.apiFetch<
-          | { url?: string; mediaUrl?: string; authorizationHeader?: string }
-          | Array<{ id?: string; url?: string; mediaUrl?: string; authorizationHeader?: string }>
-        >(`/encompass/v3/loans/${encLoan}/attachmentDownloadUrl`, {
-          method: "POST",
-          body: JSON.stringify({ attachmentIds: [attachmentId] }),
-        });
+        lastError = primary.rawText || `Could not get download URL (${primary.status})`;
+      }
 
-        if (fallback.ok && fallback.data) {
-          const item = Array.isArray(fallback.data) ? fallback.data[0] : fallback.data;
-          dlUrl = item?.url ?? item?.mediaUrl;
-          authHeader = item?.authorizationHeader;
-        } else {
-          return {
-            ok: false,
-            error: primary.rawText || fallback.rawText || `Could not get download URL (${primary.status})`,
-          };
+      // Secondary: object-shaped attachments payload for v3 variants expecting [{ id }]
+      if (!dlUrl && !primary.ok && primary.status === 400) {
+        const objRetry = await this.apiFetch<unknown>(
+          `/encompass/v3/loans/${encLoan}/attachmentDownloadUrl`,
+          {
+            method: "POST",
+            body: JSON.stringify({ attachments: [{ id: attachmentId }] }),
+          }
+        );
+        if (objRetry.ok) {
+          const picked = extractTarget(objRetry.data);
+          dlUrl = picked.url;
+          authHeader = picked.auth;
+        } else if (objRetry.rawText) {
+          lastError = objRetry.rawText;
+        }
+      }
+
+      // Legacy fallback: Encompass v1 attachment URL endpoint
+      if (!dlUrl) {
+        const legacy = await this.apiFetch<unknown>(
+          `/encompass/v1/loans/${encLoan}/attachments/${encAtt}/url`,
+          { method: "POST", body: JSON.stringify({}) }
+        );
+        if (legacy.ok) {
+          const picked = extractTarget(legacy.data);
+          dlUrl = picked.url;
+          authHeader = picked.auth;
+        } else if (!lastError) {
+          lastError = legacy.rawText || `Could not get download URL (${legacy.status})`;
         }
       }
 
       if (!dlUrl) {
-        return { ok: false, error: "Encompass did not return a media download URL." };
+        return {
+          ok: false,
+          error: lastError || "Encompass did not return a media download URL.",
+        };
       }
 
       const headers: Record<string, string> = {};

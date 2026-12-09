@@ -63,14 +63,40 @@ describe("EncompassApiClient", () => {
         );
       }
 
-      if (url.endsWith("/encompass/v3/loans/loan-guid-1/attachments/att-1/url")) {
+      if (url.endsWith("/encompass/v3/loans/loan-guid-1/attachmentDownloadUrl")) {
+        const body = JSON.parse(String(init?.body || "{}"));
+        if (!Array.isArray(body.attachments) || body.attachments.length === 0) {
+          return new Response(
+            JSON.stringify({
+              code: "EFOLDER-2000",
+              summary: "Bad Request",
+              details: "attachments must not be null; attachments must not be empty",
+            }),
+            { status: 400 }
+          );
+        }
         return new Response(
-          JSON.stringify({ mediaUrl: "https://files.example.com/att-1.pdf" }),
+          JSON.stringify({
+            attachments: [
+              {
+                id: "att-1",
+                url: "https://files.example.com/att-1.pdf",
+                authorizationHeader: "elli-signature=test-sig",
+              },
+            ],
+          }),
           { status: 200 }
         );
       }
 
       if (url === "https://files.example.com/att-1.pdf") {
+        const auth =
+          init?.headers && !Array.isArray(init.headers)
+            ? (init.headers as Record<string, string>).Authorization
+            : undefined;
+        if (auth !== "elli-signature=test-sig") {
+          return new Response("Forbidden", { status: 403 });
+        }
         return new Response(Uint8Array.from([37, 80, 68, 70]), { status: 200 });
       }
 

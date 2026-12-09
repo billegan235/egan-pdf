@@ -85,7 +85,7 @@ export const ScanCleanupModal: React.FC<ScanCleanupModalProps> = ({
         <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-amber-400" />
-            <h2 className="text-sm font-semibold text-slate-100">Scan Cleanup &amp; Blank Removal</h2>
+            <h2 className="text-sm font-semibold text-slate-100">Clean Up Doc</h2>
           </div>
           <button
             onClick={onClose}
@@ -114,7 +114,7 @@ export const ScanCleanupModal: React.FC<ScanCleanupModalProps> = ({
                 : "border-transparent text-slate-400 hover:text-slate-200"
             }`}
           >
-            Clean &amp; Brighten Scans
+            Clean &amp; Brighten Pages
           </button>
         </div>
 
@@ -273,7 +273,7 @@ export const ScanCleanupModal: React.FC<ScanCleanupModalProps> = ({
                   disabled={cleaning}
                   className="px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-40 text-white text-xs font-medium cursor-pointer"
                 >
-                  {cleaning ? "Cleaning…" : "Clean Scans"}
+                  {cleaning ? "Cleaning…" : "Clean Up Pages"}
                 </button>
               </div>
             </div>

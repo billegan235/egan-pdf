@@ -13,6 +13,12 @@ const bridge: ClearPdfBridge = {
     ipcRenderer.send("app:renderer-ready");
   },
 
+  openNewWindow: (initialFile?: OpenFileResult) => ipcRenderer.invoke("window:open-new", initialFile),
+
+  closeCurrentWindow: () => {
+    ipcRenderer.send("window:close-current");
+  },
+
   onExternalFileOpen: (cb: (file: OpenFileResult) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, file: OpenFileResult) => cb(file);
     ipcRenderer.on("file:opened-external", handler);
@@ -28,6 +34,9 @@ const bridge: ClearPdfBridge = {
   openPdfDialog: (multi = false) => ipcRenderer.invoke("file:open-dialog", multi),
 
   openPageSourceDialog: (multi = false) => ipcRenderer.invoke("file:open-page-source-dialog", multi),
+
+  convertFileBytes: (name: string, bytes: Uint8Array) =>
+    ipcRenderer.invoke("file:convert-bytes", { name, bytes }),
 
   readFilePath: (filePath: string) => ipcRenderer.invoke("file:read-path", filePath),
 

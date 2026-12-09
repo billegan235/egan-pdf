@@ -1,13 +1,30 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { OpenFileResult, SavedStamp, UpdateStatus } from "../electron/types";
+import type {
+  EncompassLoanSummary,
+  OpenFileResult,
+  PageSourceFileResult,
+  SavedStamp,
+  UpdateStatus,
+} from "../electron/types";
 import { ContinuousViewer } from "./components/ContinuousViewer";
 import { EncompassDrawer } from "./components/EncompassDrawer";
+import { SaveToEfolderModal } from "./components/SaveToEfolderModal";
 import { ScanCleanupModal } from "./components/ScanCleanupModal";
 import { SideBySideModal } from "./components/SideBySideModal";
 import { StampModal } from "./components/StampModal";
+import { TabBar } from "./components/TabBar";
 import { ThumbnailRail } from "./components/ThumbnailRail";
 import { TopBar } from "./components/TopBar";
 import { CompressModal } from "./components/CompressModal";
+import {
+  cloneTabPagesForInsert,
+  closeTabAt,
+  createDocumentTab,
+  cycleActiveTab,
+  findTabByFilePath,
+  reorderTabs,
+  upsertOpenedTab,
+} from "./lib/tabManager";
 import {
   buildPdfBytes,
   createImagePageRef,
@@ -30,38 +47,54 @@ import type {
   ActiveLoanContext,
   ActiveTool,
   DocumentSnapshot,
+  DocumentTab,
   PageAnnotation,
   PageRef,
   SourceAsset,
 } from "./types/pdf";
 
+const EMPTY_SOURCES = new Map<string, SourceAsset>();
+const EMPTY_PAGES: PageRef[] = [];
+const EMPTY_CUTS: number[] = [];
+const EMPTY_SNAPSHOTS: DocumentSnapshot[] = [];
+const EMPTY_SELECTED_IDS = new Set<string>();
+
 export function App() {
-  const [sources, setSources] = useState<Map<string, SourceAsset>>(new Map());
-  const [pages, setPages] = useState<PageRef[]>([]);
-  const [cutAfterIndices, setCutAfterIndices] = useState<number[]>([]);
-  const [undoStack, setUndoStack] = useState<DocumentSnapshot[]>([]);
-  const [redoStack, setRedoStack] = useState<DocumentSnapshot[]>([]);
+  const [tabs, setTabs] = useState<DocumentTab[]>([]);
+  const [activeTabId, setActiveTabId] = useState<string | null>(null);
+  const tabsRef = useRef<DocumentTab[]>(tabs);
+  tabsRef.current = tabs;
+  const activeTabIdRef = useRef<string | null>(activeTabId);
+  activeTabIdRef.current = activeTabId;
 
-  const [documentName, setDocumentName] = useState("Untitled.pdf");
-  const [documentPath, setDocumentPath] = useState<string | null>(null);
-  const [isDirty, setIsDirty] = useState(false);
-  const [activeLoan, setActiveLoan] = useState<ActiveLoanContext | null>(null);
+  const activeTab = useMemo(
+    () => tabs.find((t) => t.id === activeTabId) ?? null,
+    [tabs, activeTabId]
+  );
 
-  // Navigation & zoom — ALWAYS defaults to Fit-Width + Single-Page Continuous Scroll
-  const [currentPage, setCurrentPage] = useState(1);
-  const [zoomMode, setZoomMode] = useState<"fit-width" | "custom">("fit-width");
-  const [customZoomScale, setCustomZoomScale] = useState(1);
+  const sources = activeTab?.sources ?? EMPTY_SOURCES;
+  const pages = activeTab?.pages ?? EMPTY_PAGES;
+  const cutAfterIndices = activeTab?.cutAfterIndices ?? EMPTY_CUTS;
+  const undoStack = activeTab?.undoStack ?? EMPTY_SNAPSHOTS;
+  const redoStack = activeTab?.redoStack ?? EMPTY_SNAPSHOTS;
+  const documentName = activeTab?.documentName ?? "Untitled.pdf";
+  const isDirty = activeTab?.isDirty ?? false;
+  const activeLoan = activeTab?.activeLoan ?? null;
+  const currentPage = activeTab?.currentPage ?? 1;
+  const zoomMode = activeTab?.zoomMode ?? "fit-width";
+  const customZoomScale = activeTab?.customZoomScale ?? 1;
+  const selectedPageIds = activeTab?.selectedPageIds ?? EMPTY_SELECTED_IDS;
+  const showThumbnails = activeTab?.showThumbnails ?? false;
+
   const [scrollToPageSignal, setScrollToPageSignal] = useState<{
     pageNumber: number;
     seq: number;
   } | null>(null);
 
-  // Selection & UI panels
-  const [selectedPageIds, setSelectedPageIds] = useState<Set<string>>(new Set());
+  // Shared workspace UI tools & modals
   const lastClickedIndexRef = useRef<number | null>(null);
-  const [showThumbnails, setShowThumbnails] = useState(false);
   const [showAnnotateBar, setShowAnnotateBar] = useState(false);
-  const [activeTool, setActiveTool] = useState<ActiveTool>("hand");
+  const [activeTool, setActiveTool] = useState<ActiveTool>("select");
   const [flattenOnSave, setFlattenOnSave] = useState(false);
 
   // Saved local stamps & signatures
@@ -74,15 +107,19 @@ export function App() {
   const [showScanCleanupModal, setShowScanCleanupModal] = useState(false);
   const [showAssembleModal, setShowAssembleModal] = useState(false);
   const [assembleInitialAsset, setAssembleInitialAsset] = useState<SourceAsset | null>(null);
+  const [assembleInitialTab, setAssembleInitialTab] = useState<DocumentTab | null>(null);
 
   const [showEncompass, setShowEncompass] = useState(false);
   const [encompassTab, setEncompassTab] = useState<"browse" | "save" | "settings">("browse");
   const [encompassConnected, setEncompassConnected] = useState(false);
+  const [showSaveToEfolderModal, setShowSaveToEfolderModal] = useState(false);
+  const [lastEncompassLoan, setLastEncompassLoan] = useState<EncompassLoanSummary | null>(null);
   const [pendingCompressedUploadBytes, setPendingCompressedUploadBytes] =
     useState<Uint8Array | null>(null);
 
-  // Pending dropped files prompt when a doc is already open
+  // Pending drop choices (external OS files or dragged tab into active workspace)
   const [pendingDropAssets, setPendingDropAssets] = useState<SourceAsset[] | null>(null);
+  const [pendingDropTab, setPendingDropTab] = useState<DocumentTab | null>(null);
 
   // Auto-updater banner state
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null);
@@ -103,43 +140,149 @@ export function App() {
     [stamps, activeStampId]
   );
 
-  // Push snapshot before mutating pages/cuts
-  const commitSnapshot = useCallback(
-    (nextPages: PageRef[], nextCuts: number[] = cutAfterIndices) => {
-      setUndoStack((prev) => [...prev.slice(-39), { pages, cutAfterIndices }]);
-      setRedoStack([]);
-      setPages(nextPages);
-      setCutAfterIndices(nextCuts);
-      setIsDirty(true);
+  const updateTabById = useCallback(
+    (tabId: string, updater: (tab: DocumentTab) => DocumentTab) => {
+      const next = tabsRef.current.map((t) => (t.id === tabId ? updater(t) : t));
+      tabsRef.current = next;
+      setTabs(next);
     },
-    [pages, cutAfterIndices]
+    []
+  );
+
+  const updateActiveTab = useCallback(
+    (updater: (tab: DocumentTab) => DocumentTab) => {
+      const targetId = activeTabIdRef.current;
+      if (!targetId) return;
+      updateTabById(targetId, updater);
+    },
+    [updateTabById]
+  );
+
+  useEffect(() => {
+    document.title = activeTab
+      ? `${activeTab.isDirty ? "• " : ""}${activeTab.documentName} — Egan PDF`
+      : "Egan PDF";
+  }, [activeTab]);
+
+  // Push snapshot before mutating pages/cuts on the active tab
+  const commitSnapshot = useCallback(
+    (
+      nextPages: PageRef[],
+      nextCuts?: number[],
+      extraSources?: SourceAsset[],
+      extra?: Partial<Pick<DocumentTab, "selectedPageIds" | "showThumbnails">>
+    ) => {
+      updateActiveTab((tab) => {
+        const nextSources = extraSources?.length
+          ? (() => {
+              const copy = new Map(tab.sources);
+              for (const s of extraSources) copy.set(s.id, s);
+              return copy;
+            })()
+          : tab.sources;
+        const resolvedCuts = nextCuts ?? tab.cutAfterIndices;
+        return {
+          ...tab,
+          sources: nextSources,
+          undoStack: [
+            ...tab.undoStack.slice(-39),
+            { pages: tab.pages, cutAfterIndices: tab.cutAfterIndices },
+          ],
+          redoStack: [],
+          pages: nextPages,
+          cutAfterIndices: resolvedCuts,
+          isDirty: true,
+          ...(extra ?? {}),
+        };
+      });
+    },
+    [updateActiveTab]
   );
 
   const handleUndo = useCallback(() => {
-    setUndoStack((prev) => {
-      if (prev.length === 0) return prev;
-      const last = prev[prev.length - 1];
-      setRedoStack((r) => [...r, { pages, cutAfterIndices }]);
-      setPages(last.pages);
-      setCutAfterIndices(last.cutAfterIndices);
-      setIsDirty(true);
-      return prev.slice(0, -1);
+    updateActiveTab((tab) => {
+      if (tab.undoStack.length === 0) return tab;
+      const last = tab.undoStack[tab.undoStack.length - 1];
+      return {
+        ...tab,
+        redoStack: [...tab.redoStack, { pages: tab.pages, cutAfterIndices: tab.cutAfterIndices }],
+        pages: last.pages,
+        cutAfterIndices: last.cutAfterIndices,
+        isDirty: true,
+        undoStack: tab.undoStack.slice(0, -1),
+      };
     });
-  }, [pages, cutAfterIndices]);
+  }, [updateActiveTab]);
 
   const handleRedo = useCallback(() => {
-    setRedoStack((prev) => {
-      if (prev.length === 0) return prev;
-      const next = prev[prev.length - 1];
-      setUndoStack((u) => [...u, { pages, cutAfterIndices }]);
-      setPages(next.pages);
-      setCutAfterIndices(next.cutAfterIndices);
-      setIsDirty(true);
-      return prev.slice(0, -1);
+    updateActiveTab((tab) => {
+      if (tab.redoStack.length === 0) return tab;
+      const next = tab.redoStack[tab.redoStack.length - 1];
+      return {
+        ...tab,
+        undoStack: [...tab.undoStack, { pages: tab.pages, cutAfterIndices: tab.cutAfterIndices }],
+        pages: next.pages,
+        cutAfterIndices: next.cutAfterIndices,
+        isDirty: true,
+        redoStack: tab.redoStack.slice(0, -1),
+      };
     });
-  }, [pages, cutAfterIndices]);
+  }, [updateActiveTab]);
 
-  // Open a brand new PDF document (resets state and locks Fit-Width Continuous Scroll)
+  const handleSelectTab = useCallback((id: string) => {
+    const target = tabsRef.current.find((t) => t.id === id);
+    if (!target) return;
+    lastClickedIndexRef.current = null;
+    setPendingDropAssets(null);
+    setPendingDropTab(null);
+    activeTabIdRef.current = id;
+    setActiveTabId(id);
+    const jumpPage = Math.max(1, Math.min(target.currentPage, target.pages.length || 1));
+    window.setTimeout(() => {
+      setScrollToPageSignal({ pageNumber: jumpPage, seq: Date.now() });
+    }, 30);
+  }, []);
+
+  const closeTabDirect = useCallback((tabId: string) => {
+    const res = closeTabAt(tabsRef.current, activeTabIdRef.current, tabId);
+    if (!res.closedTab) return;
+    for (const srcId of res.closedTab.sources.keys()) {
+      clearPdfRenderCache(srcId);
+    }
+    tabsRef.current = res.tabs;
+    activeTabIdRef.current = res.activeTabId;
+    setTabs(res.tabs);
+    setActiveTabId(res.activeTabId);
+    setPendingDropAssets(null);
+    setPendingDropTab(null);
+    lastClickedIndexRef.current = null;
+    if (res.activeTabId) {
+      const nextActive = res.tabs.find((t) => t.id === res.activeTabId);
+      if (nextActive) {
+        const jumpPage = Math.max(1, Math.min(nextActive.currentPage, nextActive.pages.length || 1));
+        window.setTimeout(() => {
+          setScrollToPageSignal({ pageNumber: jumpPage, seq: Date.now() });
+        }, 30);
+      }
+    }
+  }, []);
+
+  const handleCloseTab = useCallback(
+    (tabId: string) => {
+      const target = tabsRef.current.find((t) => t.id === tabId);
+      if (!target) return;
+      if (target.isDirty) {
+        const ok = window.confirm(
+          `"${target.documentName}" has unsaved changes. Close this tab without saving?`
+        );
+        if (!ok) return;
+      }
+      closeTabDirect(tabId);
+    },
+    [closeTabDirect]
+  );
+
+  // Open a PDF as a new tab (or switch to it if that exact path is already open)
   const openPdfBytes = useCallback(
     async (
       bytes: Uint8Array,
@@ -148,7 +291,13 @@ export function App() {
       loanCtx: ActiveLoanContext | null = null
     ) => {
       try {
-        clearPdfRenderCache();
+        const existing = findTabByFilePath(tabsRef.current, filePath);
+        if (existing) {
+          handleSelectTab(existing.id);
+          notify(`Switched to ${existing.documentName}`);
+          return;
+        }
+
         const srcId = nextId("src");
         const asset: SourceAsset = {
           id: srcId,
@@ -163,21 +312,25 @@ export function App() {
         } catch {
           loadedPages = await loadPdfPagesFallback(srcId, bytes);
         }
-        setSources(new Map([[srcId, asset]]));
-        setPages(loadedPages);
-        setCutAfterIndices([]);
-        setUndoStack([]);
-        setRedoStack([]);
-        setSelectedPageIds(new Set());
-        setDocumentName(name);
-        setDocumentPath(filePath);
-        setActiveLoan(loanCtx);
-        setIsDirty(false);
-        setCurrentPage(1);
-        setZoomMode("fit-width");
-        setCustomZoomScale(1);
-        setScrollToPageSignal({ pageNumber: 1, seq: Date.now() });
-        setShowThumbnails(loadedPages.length > 1);
+        const newTab = createDocumentTab({
+          id: nextId("tab"),
+          sources: new Map([[srcId, asset]]),
+          pages: loadedPages,
+          documentName: name,
+          documentPath: filePath,
+          activeLoan: loanCtx,
+        });
+        const nextState = upsertOpenedTab(tabsRef.current, newTab);
+        tabsRef.current = nextState.tabs;
+        activeTabIdRef.current = nextState.activeTabId;
+        setTabs(nextState.tabs);
+        setActiveTabId(nextState.activeTabId);
+        lastClickedIndexRef.current = null;
+        setPendingDropAssets(null);
+        setPendingDropTab(null);
+        window.setTimeout(() => {
+          setScrollToPageSignal({ pageNumber: 1, seq: Date.now() });
+        }, 30);
       } catch (err) {
         notify(
           `Could not open PDF: ${err instanceof Error ? err.message : String(err)}`,
@@ -185,7 +338,48 @@ export function App() {
         );
       }
     },
-    [notify]
+    [handleSelectTab, notify]
+  );
+
+  // Open either a PDF or converted image file as a new tab
+  const openSourceAsTab = useCallback(
+    async (file: OpenFileResult, loanCtx: ActiveLoanContext | null = null) => {
+      if (file.kind === "image") {
+        const srcId = nextId("src");
+        const asset: SourceAsset = {
+          id: srcId,
+          kind: "image",
+          name: file.name,
+          bytes: file.bytes,
+          mimeType: file.mimeType || "image/jpeg",
+        };
+        const imgPages = [createImagePageRef(srcId)];
+        const pdfName = file.name.replace(/\.[^.]+$/, "") + ".pdf";
+        const newTab = createDocumentTab({
+          id: nextId("tab"),
+          sources: new Map([[srcId, asset]]),
+          pages: imgPages,
+          documentName: pdfName,
+          documentPath: null,
+          activeLoan: loanCtx,
+          isDirty: true,
+        });
+        const nextState = upsertOpenedTab(tabsRef.current, newTab);
+        tabsRef.current = nextState.tabs;
+        activeTabIdRef.current = nextState.activeTabId;
+        setTabs(nextState.tabs);
+        setActiveTabId(nextState.activeTabId);
+        lastClickedIndexRef.current = null;
+        setPendingDropAssets(null);
+        setPendingDropTab(null);
+        window.setTimeout(() => {
+          setScrollToPageSignal({ pageNumber: 1, seq: Date.now() });
+        }, 30);
+        return;
+      }
+      await openPdfBytes(file.bytes, file.name, file.path || null, loanCtx);
+    },
+    [openPdfBytes]
   );
 
   // Load saved stamps & Encompass connection status on mount, signal ready for OS open-file
@@ -208,13 +402,13 @@ export function App() {
     })();
   }, []);
 
-  // Listen for OS double-clicked PDFs
+  // Listen for OS double-clicked / external opened files
   useEffect(() => {
     if (!window.clearPdf) return;
     return window.clearPdf.onExternalFileOpen((file: OpenFileResult) => {
-      openPdfBytes(file.bytes, file.name, file.path, null);
+      void openSourceAsTab(file, null);
     });
-  }, [openPdfBytes]);
+  }, [openSourceAsTab]);
 
   // Listen for auto-updater status updates
   useEffect(() => {
@@ -243,55 +437,94 @@ export function App() {
     [sources, pages, flattenOnSave]
   );
 
+  const buildEncompassUploadBytes = useCallback(
+    async (compressUnder10: boolean) => {
+      if (!compressUnder10) {
+        return await buildCurrentPdfBytes();
+      }
+      const res = await compressPdfToTargetMb(sources, pages, 10, {
+        grayscale: false,
+        flatten: true,
+      });
+      return res.bytes;
+    },
+    [buildCurrentPdfBytes, sources, pages]
+  );
+
   const handleOpenDialog = useCallback(async () => {
     if (!window.clearPdf) return;
-    const files = await window.clearPdf.openPdfDialog(false);
+    const files = await window.clearPdf.openPdfDialog(true);
     if (files.length === 0) return;
-    const f = files[0];
-    await openPdfBytes(f.bytes, f.name, f.path, null);
-  }, [openPdfBytes]);
+    for (const f of files) {
+      await openSourceAsTab(f, null);
+    }
+  }, [openSourceAsTab]);
 
   const handleSave = useCallback(async () => {
-    if (!window.clearPdf || pages.length === 0) return;
+    const tab = activeTabIdRef.current
+      ? tabsRef.current.find((t) => t.id === activeTabIdRef.current)
+      : null;
+    if (!window.clearPdf || !tab || tab.pages.length === 0) return;
     try {
-      const bytes = await buildCurrentPdfBytes();
-      const res = await window.clearPdf.savePdf(documentPath, bytes, documentName);
+      const bytes = await buildPdfBytes(tab.sources, tab.pages, {
+        flatten: flattenOnSave,
+        rasterizeRedactedPage: (p) => rasterizePageForRedactionOrExport(tab.sources, p, 2.0),
+      });
+      const res = await window.clearPdf.savePdf(tab.documentPath, bytes, tab.documentName);
       if (res.ok && res.path) {
-        setDocumentPath(res.path);
-        if (res.name) setDocumentName(res.name);
-        setIsDirty(false);
-        notify(`Saved ${res.name || documentName}`);
+        updateTabById(tab.id, (cur) => ({
+          ...cur,
+          documentPath: res.path ?? cur.documentPath,
+          documentName: res.name || cur.documentName,
+          isDirty: false,
+        }));
+        notify(`Saved ${res.name || tab.documentName}`);
       } else if (res.error) {
         notify(res.error, true);
       }
     } catch (err) {
       notify(err instanceof Error ? err.message : "Save failed", true);
     }
-  }, [pages.length, buildCurrentPdfBytes, documentPath, documentName, notify]);
+  }, [flattenOnSave, updateTabById, notify]);
 
   const handleSaveAs = useCallback(async () => {
-    if (!window.clearPdf || pages.length === 0) return;
+    const tab = activeTabIdRef.current
+      ? tabsRef.current.find((t) => t.id === activeTabIdRef.current)
+      : null;
+    if (!window.clearPdf || !tab || tab.pages.length === 0) return;
     try {
-      const bytes = await buildCurrentPdfBytes();
-      const res = await window.clearPdf.savePdfAs(bytes, documentName);
+      const bytes = await buildPdfBytes(tab.sources, tab.pages, {
+        flatten: flattenOnSave,
+        rasterizeRedactedPage: (p) => rasterizePageForRedactionOrExport(tab.sources, p, 2.0),
+      });
+      const res = await window.clearPdf.savePdfAs(bytes, tab.documentName);
       if (res.ok && res.path) {
-        setDocumentPath(res.path);
-        if (res.name) setDocumentName(res.name);
-        setIsDirty(false);
-        notify(`Saved ${res.name || documentName}`);
+        updateTabById(tab.id, (cur) => ({
+          ...cur,
+          documentPath: res.path ?? cur.documentPath,
+          documentName: res.name || cur.documentName,
+          isDirty: false,
+        }));
+        notify(`Saved ${res.name || tab.documentName}`);
       } else if (res.error) {
         notify(res.error, true);
       }
     } catch (err) {
       notify(err instanceof Error ? err.message : "Save As failed", true);
     }
-  }, [pages.length, buildCurrentPdfBytes, documentName, notify]);
+  }, [flattenOnSave, updateTabById, notify]);
 
   const handleEmail = useCallback(async () => {
-    if (!window.clearPdf || pages.length === 0) return;
+    const tab = activeTabIdRef.current
+      ? tabsRef.current.find((t) => t.id === activeTabIdRef.current)
+      : null;
+    if (!window.clearPdf || !tab || tab.pages.length === 0) return;
     try {
-      const bytes = await buildCurrentPdfBytes();
-      const res = await window.clearPdf.emailPdf(documentName, bytes);
+      const bytes = await buildPdfBytes(tab.sources, tab.pages, {
+        flatten: flattenOnSave,
+        rasterizeRedactedPage: (p) => rasterizePageForRedactionOrExport(tab.sources, p, 2.0),
+      });
+      const res = await window.clearPdf.emailPdf(tab.documentName, bytes);
       if (res.ok) {
         notify("Prepared PDF for email.");
       } else if (res.error) {
@@ -300,14 +533,54 @@ export function App() {
     } catch (err) {
       notify(err instanceof Error ? err.message : "Email failed", true);
     }
-  }, [pages.length, buildCurrentPdfBytes, documentName, notify]);
+  }, [flattenOnSave, notify]);
+
+  const handlePopOutTab = useCallback(
+    async (tabId: string) => {
+      const tab = tabsRef.current.find((t) => t.id === tabId);
+      if (!tab || !window.clearPdf) return;
+      try {
+        let bytes: Uint8Array;
+        const singleSource =
+          !tab.isDirty && tab.sources.size === 1
+            ? Array.from(tab.sources.values())[0]
+            : null;
+        if (singleSource && singleSource.kind === "pdf") {
+          bytes = singleSource.bytes;
+        } else {
+          bytes = await buildPdfBytes(tab.sources, tab.pages, {
+            flatten: flattenOnSave,
+            rasterizeRedactedPage: (p) => rasterizePageForRedactionOrExport(tab.sources, p, 2.0),
+          });
+        }
+        await window.clearPdf.openNewWindow({
+          name: tab.documentName,
+          path: tab.documentPath || "",
+          bytes,
+        });
+        closeTabDirect(tabId);
+      } catch (err) {
+        notify(err instanceof Error ? err.message : "Could not pop out window.", true);
+      }
+    },
+    [flattenOnSave, closeTabDirect, notify]
+  );
+
+  const handleNewWindow = useCallback(() => {
+    void window.clearPdf?.openNewWindow();
+  }, []);
 
   // Helper to convert PageSourceFileResult or File into SourceAsset + PageRef[]
   const assetsToPages = useCallback(async (newAssets: SourceAsset[]): Promise<PageRef[]> => {
     const out: PageRef[] = [];
     for (const asset of newAssets) {
       if (asset.kind === "pdf") {
-        const p = await loadPdfPages(asset.id, asset.bytes);
+        let p: PageRef[];
+        try {
+          p = await loadPdfPages(asset.id, asset.bytes);
+        } catch {
+          p = await loadPdfPagesFallback(asset.id, asset.bytes);
+        }
         out.push(...p);
       } else {
         out.push(createImagePageRef(asset.id));
@@ -331,9 +604,8 @@ export function App() {
       };
       const replacement = await assetsToPages([srcAsset]);
       if (replacement.length === 0) return;
-      setSources((prev) => new Map(prev).set(srcAsset.id, srcAsset));
       const updated = replacePageAt(pages, pageIndex, replacement, f.kind === "image");
-      commitSnapshot(updated);
+      commitSnapshot(updated, undefined, [srcAsset]);
       notify(`Replaced Page ${pageIndex + 1} with ${f.name}`);
     },
     [pages, assetsToPages, commitSnapshot, notify]
@@ -353,13 +625,8 @@ export function App() {
       }));
       const inserted = await assetsToPages(newAssets);
       if (inserted.length === 0) return;
-      setSources((prev) => {
-        const next = new Map(prev);
-        for (const a of newAssets) next.set(a.id, a);
-        return next;
-      });
       const updated = insertPagesAt(pages, afterIndex + 1, inserted);
-      commitSnapshot(updated);
+      commitSnapshot(updated, undefined, newAssets);
       notify(`Inserted ${inserted.length} page(s) after Page ${afterIndex + 1}`);
     },
     [pages, assetsToPages, commitSnapshot, notify]
@@ -382,8 +649,7 @@ export function App() {
       }
       const nextPages = deletePagesByIds(pages, ids);
       const nextCuts = cutAfterIndices.filter((i) => i < nextPages.length - 1);
-      commitSnapshot(nextPages, nextCuts);
-      setSelectedPageIds(new Set());
+      commitSnapshot(nextPages, nextCuts, undefined, { selectedPageIds: new Set() });
       notify(`Removed ${ids.size} page(s) (⌘Z to undo)`);
     },
     [pages, cutAfterIndices, commitSnapshot, notify]
@@ -396,13 +662,35 @@ export function App() {
     [pages, commitSnapshot]
   );
 
-  const handleToggleCut = useCallback((afterIndex: number) => {
-    setCutAfterIndices((prev) =>
-      prev.includes(afterIndex)
-        ? prev.filter((x) => x !== afterIndex)
-        : [...prev, afterIndex].sort((a, b) => a - b)
-    );
-  }, []);
+  const handleDropTabAfterIndex = useCallback(
+    (sourceTabId: string, afterIndex: number) => {
+      const sourceTab = tabsRef.current.find((t) => t.id === sourceTabId);
+      const targetTab = tabsRef.current.find((t) => t.id === activeTabIdRef.current);
+      if (!sourceTab || !targetTab || sourceTab.id === targetTab.id) return;
+      const { clonedSources, clonedPages } = cloneTabPagesForInsert(sourceTab);
+      if (clonedPages.length === 0) return;
+      const updated = insertPagesAt(targetTab.pages, afterIndex + 1, clonedPages);
+      commitSnapshot(updated, undefined, clonedSources, { showThumbnails: true });
+      notify(
+        `Inserted ${clonedPages.length} page(s) from ${sourceTab.documentName} after Page ${
+          afterIndex + 1
+        } (⌘Z to undo)`
+      );
+    },
+    [commitSnapshot, notify]
+  );
+
+  const handleToggleCut = useCallback(
+    (afterIndex: number) => {
+      updateActiveTab((tab) => ({
+        ...tab,
+        cutAfterIndices: tab.cutAfterIndices.includes(afterIndex)
+          ? tab.cutAfterIndices.filter((x) => x !== afterIndex)
+          : [...tab.cutAfterIndices, afterIndex].sort((a, b) => a - b),
+      }));
+    },
+    [updateActiveTab]
+  );
 
   const handleSplitNow = useCallback(async () => {
     if (!window.clearPdf || cutAfterIndices.length === 0) return;
@@ -445,6 +733,25 @@ export function App() {
         case "open":
           handleOpenDialog();
           break;
+        case "close-tab": {
+          const curId = activeTabIdRef.current;
+          if (curId) {
+            handleCloseTab(curId);
+          } else {
+            window.clearPdf?.closeCurrentWindow();
+          }
+          break;
+        }
+        case "next-tab": {
+          const nextIdVal = cycleActiveTab(tabsRef.current, activeTabIdRef.current, 1);
+          if (nextIdVal) handleSelectTab(nextIdVal);
+          break;
+        }
+        case "prev-tab": {
+          const prevIdVal = cycleActiveTab(tabsRef.current, activeTabIdRef.current, -1);
+          if (prevIdVal) handleSelectTab(prevIdVal);
+          break;
+        }
         case "save":
           handleSave();
           break;
@@ -452,8 +759,12 @@ export function App() {
           handleSaveAs();
           break;
         case "save-encompass":
-          setEncompassTab("save");
-          setShowEncompass(true);
+          if (tabsRef.current.length === 0) {
+            notify("Open a PDF first before saving to Encompass eFolder.", true);
+          } else {
+            setPendingCompressedUploadBytes(null);
+            setShowSaveToEfolderModal(true);
+          }
           break;
         case "toggle-encompass":
           setEncompassTab("browse");
@@ -473,19 +784,24 @@ export function App() {
           handleRedo();
           break;
         case "fit-width":
-          setZoomMode("fit-width");
-          setCustomZoomScale(1);
+          updateActiveTab((tab) => ({ ...tab, zoomMode: "fit-width", customZoomScale: 1 }));
           break;
         case "zoom-in":
-          setZoomMode("custom");
-          setCustomZoomScale((s) => Math.min(3, Number((s + 0.15).toFixed(2))));
+          updateActiveTab((tab) => ({
+            ...tab,
+            zoomMode: "custom",
+            customZoomScale: Math.min(3, Number((tab.customZoomScale + 0.15).toFixed(2))),
+          }));
           break;
         case "zoom-out":
-          setZoomMode("custom");
-          setCustomZoomScale((s) => Math.max(0.4, Number((s - 0.15).toFixed(2))));
+          updateActiveTab((tab) => ({
+            ...tab,
+            zoomMode: "custom",
+            customZoomScale: Math.max(0.4, Number((tab.customZoomScale - 0.15).toFixed(2))),
+          }));
           break;
         case "toggle-thumbnails":
-          setShowThumbnails((v) => !v);
+          updateActiveTab((tab) => ({ ...tab, showThumbnails: !tab.showThumbnails }));
           break;
         case "replace-page":
           if (pages.length > 0) handleReplacePageAt(currentPage - 1);
@@ -494,7 +810,11 @@ export function App() {
           if (pages.length > 0) handleInsertAfter(currentPage - 1);
           break;
         case "open-assemble":
-          if (pages.length > 0) setShowAssembleModal(true);
+          if (pages.length > 0) {
+            setAssembleInitialAsset(null);
+            setAssembleInitialTab(null);
+            setShowAssembleModal(true);
+          }
           break;
         case "open-scan-cleanup":
           if (pages.length > 0) setShowScanCleanupModal(true);
@@ -509,16 +829,38 @@ export function App() {
     });
   }, [
     handleOpenDialog,
+    handleCloseTab,
+    handleSelectTab,
     handleSave,
     handleSaveAs,
     handleEmail,
     handleUndo,
     handleRedo,
+    updateActiveTab,
     pages.length,
     currentPage,
     handleReplacePageAt,
     handleInsertAfter,
   ]);
+
+  // Keyboard shortcuts for switching open tabs cleanly (⌘1..⌘9)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      const num = parseInt(e.key, 10);
+      if (!Number.isNaN(num) && num >= 1 && num <= 9) {
+        const target = tabsRef.current[num - 1];
+        if (target) {
+          e.preventDefault();
+          handleSelectTab(target.id);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleSelectTab]);
 
   // Thumbnail multi-select
   const handleSelectThumbnail = useCallback(
@@ -534,19 +876,19 @@ export function App() {
         for (let i = start; i <= end; i++) {
           next.add(pages[i].id);
         }
-        setSelectedPageIds(next);
+        updateActiveTab((tab) => ({ ...tab, selectedPageIds: next }));
       } else if (e.metaKey || e.ctrlKey) {
         const next = new Set(selectedPageIds);
         if (next.has(page.id)) next.delete(page.id);
         else next.add(page.id);
-        setSelectedPageIds(next);
+        updateActiveTab((tab) => ({ ...tab, selectedPageIds: next }));
         lastClickedIndexRef.current = index;
       } else {
-        setSelectedPageIds(new Set([page.id]));
+        updateActiveTab((tab) => ({ ...tab, selectedPageIds: new Set([page.id]) }));
         lastClickedIndexRef.current = index;
       }
     },
-    [pages, selectedPageIds]
+    [pages, selectedPageIds, updateActiveTab]
   );
 
   // Annotation mutations
@@ -563,19 +905,20 @@ export function App() {
   const handleUpdateAnnotation = useCallback(
     (pageId: string, annId: string, patch: Partial<PageAnnotation>) => {
       // Live update without flooding undo stack for every drag pixel
-      setPages((prev) =>
-        prev.map((p) =>
+      updateActiveTab((tab) => ({
+        ...tab,
+        pages: tab.pages.map((p) =>
           p.id === pageId
             ? {
                 ...p,
                 annotations: p.annotations.map((a) => (a.id === annId ? { ...a, ...patch } : a)),
               }
             : p
-        )
-      );
-      setIsDirty(true);
+        ),
+        isDirty: true,
+      }));
     },
-    []
+    [updateActiveTab]
   );
 
   const handleDeleteAnnotation = useCallback(
@@ -590,52 +933,92 @@ export function App() {
     [pages, commitSnapshot]
   );
 
-  // Drag & drop PDF/Image handling
+  const convertRawToSource = useCallback(
+    async (name: string, bytes: Uint8Array): Promise<PageSourceFileResult | null> => {
+      if (window.clearPdf?.convertFileBytes) {
+        const res = await window.clearPdf.convertFileBytes(name, bytes);
+        if (!res.ok || !res.file) {
+          notify(res.error || `Could not convert ${name}`, true);
+          return null;
+        }
+        return res.file;
+      }
+      const lower = name.toLowerCase();
+      if (lower.endsWith(".pdf")) {
+        return { name, path: "", kind: "pdf", mimeType: "application/pdf", bytes };
+      }
+      if (lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg")) {
+        return {
+          name,
+          path: "",
+          kind: "image",
+          mimeType: lower.endsWith(".png") ? "image/png" : "image/jpeg",
+          bytes,
+        };
+      }
+      notify(`Unsupported file type: ${name}`, true);
+      return null;
+    },
+    [notify]
+  );
+
+  // Drag & drop PDF / Word / HEIC / Image handling
   const handleDroppedFiles = useCallback(
     async (fileList: FileList) => {
+      const files = Array.from(fileList);
+      if (files.length === 0) return;
+
+      const needsConversion = files.some((f) => !f.name.toLowerCase().endsWith(".pdf"));
+      if (needsConversion) {
+        notify(`Converting ${files.length === 1 ? files[0].name : `${files.length} files`} to PDF…`);
+      }
+
       const newAssets: SourceAsset[] = [];
-      for (const file of Array.from(fileList)) {
-        const lower = file.name.toLowerCase();
-        const isPdf = lower.endsWith(".pdf") || file.type === "application/pdf";
-        const isImg =
-          lower.endsWith(".png") ||
-          lower.endsWith(".jpg") ||
-          lower.endsWith(".jpeg") ||
-          lower.endsWith(".webp") ||
-          file.type.startsWith("image/");
-        if (!isPdf && !isImg) continue;
+      for (const file of files) {
         const buf = new Uint8Array(await file.arrayBuffer());
+        const converted = await convertRawToSource(file.name, buf);
+        if (!converted) continue;
         newAssets.push({
           id: nextId("src"),
-          kind: isPdf ? "pdf" : "image",
-          name: file.name,
-          bytes: buf,
-          mimeType: isPdf
-            ? "application/pdf"
-            : file.type || (lower.endsWith(".png") ? "image/png" : "image/jpeg"),
+          kind: converted.kind,
+          name: converted.name,
+          bytes: converted.bytes,
+          mimeType: converted.mimeType,
         });
       }
       if (newAssets.length === 0) return;
 
-      if (pages.length === 0) {
-        if (newAssets.length === 1 && newAssets[0].kind === "pdf") {
-          await openPdfBytes(newAssets[0].bytes, newAssets[0].name, null, null);
-        } else {
-          const allPages = await assetsToPages(newAssets);
+      if (tabsRef.current.length === 0) {
+        const pdfAssets = newAssets.filter((a) => a.kind === "pdf");
+        const imgAssets = newAssets.filter((a) => a.kind === "image");
+        for (const pdf of pdfAssets) {
+          await openPdfBytes(pdf.bytes, pdf.name, null, null);
+        }
+        if (imgAssets.length > 0) {
+          const allPages = await assetsToPages(imgAssets);
           const map = new Map<string, SourceAsset>();
-          for (const a of newAssets) map.set(a.id, a);
-          setSources(map);
-          setPages(allPages);
-          setDocumentName(newAssets[0].name.replace(/\.[^.]+$/, "") + ".pdf");
-          setDocumentPath(null);
-          setIsDirty(true);
-          setZoomMode("fit-width");
+          for (const a of imgAssets) map.set(a.id, a);
+          const newTab = createDocumentTab({
+            id: nextId("tab"),
+            sources: map,
+            pages: allPages,
+            documentName: imgAssets[0].name.replace(/\.[^.]+$/, "") + ".pdf",
+            documentPath: null,
+            activeLoan: null,
+            isDirty: true,
+          });
+          const nextState = upsertOpenedTab(tabsRef.current, newTab);
+          tabsRef.current = nextState.tabs;
+          activeTabIdRef.current = nextState.activeTabId;
+          setTabs(nextState.tabs);
+          setActiveTabId(nextState.activeTabId);
         }
       } else {
+        setPendingDropTab(null);
         setPendingDropAssets(newAssets);
       }
     },
-    [pages.length, openPdfBytes, assetsToPages]
+    [convertRawToSource, notify, openPdfBytes, assetsToPages]
   );
 
   const resolvePendingDrop = async (
@@ -646,49 +1029,128 @@ export function App() {
     if (!dropped || mode === "cancel") return;
 
     if (mode === "open") {
-      if (dropped[0].kind === "pdf") {
-        await openPdfBytes(dropped[0].bytes, dropped[0].name, null, null);
+      const pdfAssets = dropped.filter((a) => a.kind === "pdf");
+      const imgAssets = dropped.filter((a) => a.kind === "image");
+      for (const pdf of pdfAssets) {
+        await openPdfBytes(pdf.bytes, pdf.name, null, null);
+      }
+      if (imgAssets.length > 0) {
+        const allPages = await assetsToPages(imgAssets);
+        const map = new Map<string, SourceAsset>();
+        for (const a of imgAssets) map.set(a.id, a);
+        const newTab = createDocumentTab({
+          id: nextId("tab"),
+          sources: map,
+          pages: allPages,
+          documentName: imgAssets[0].name.replace(/\.[^.]+$/, "") + ".pdf",
+          documentPath: null,
+          activeLoan: null,
+          isDirty: true,
+        });
+        const nextState = upsertOpenedTab(tabsRef.current, newTab);
+        tabsRef.current = nextState.tabs;
+        activeTabIdRef.current = nextState.activeTabId;
+        setTabs(nextState.tabs);
+        setActiveTabId(nextState.activeTabId);
       }
       return;
     }
 
     const addedPages = await assetsToPages(dropped);
-    setSources((prev) => {
-      const next = new Map(prev);
-      for (const a of dropped) next.set(a.id, a);
-      return next;
-    });
+    if (mode === "replace") {
+      const idx = Math.max(0, currentPage - 1);
+      commitSnapshot(
+        replacePageAt(pages, idx, addedPages, dropped[0].kind === "image"),
+        undefined,
+        dropped
+      );
+      notify(`Replaced Page ${currentPage}`);
+    } else if (mode === "insert-after") {
+      commitSnapshot(insertPagesAt(pages, currentPage, addedPages), undefined, dropped);
+      notify(`Inserted ${addedPages.length} page(s) after Page ${currentPage}`);
+    } else {
+      commitSnapshot(insertPagesAt(pages, pages.length, addedPages), undefined, dropped);
+      notify(`Appended ${addedPages.length} page(s) to end`);
+    }
+  };
+
+  const handleDroppedTabOnCanvas = useCallback((droppedTabId: string) => {
+    const sourceTab = tabsRef.current.find((t) => t.id === droppedTabId);
+    const currentId = activeTabIdRef.current;
+    if (!sourceTab || !currentId || sourceTab.id === currentId) return;
+    setPendingDropAssets(null);
+    setPendingDropTab(sourceTab);
+  }, []);
+
+  const resolvePendingDropTab = (
+    mode: "replace" | "insert-after" | "append" | "pick" | "cancel"
+  ) => {
+    const sourceTab = pendingDropTab;
+    setPendingDropTab(null);
+    if (!sourceTab || mode === "cancel") return;
+
+    if (mode === "pick") {
+      setAssembleInitialAsset(null);
+      setAssembleInitialTab(sourceTab);
+      setShowAssembleModal(true);
+      return;
+    }
+
+    const { clonedSources, clonedPages } = cloneTabPagesForInsert(sourceTab);
+    if (clonedPages.length === 0) return;
 
     if (mode === "replace") {
       const idx = Math.max(0, currentPage - 1);
-      commitSnapshot(replacePageAt(pages, idx, addedPages, dropped[0].kind === "image"));
-      notify(`Replaced Page ${currentPage}`);
+      commitSnapshot(replacePageAt(pages, idx, clonedPages, false), undefined, clonedSources);
+      notify(`Replaced Page ${currentPage} with ${sourceTab.documentName}`);
     } else if (mode === "insert-after") {
-      commitSnapshot(insertPagesAt(pages, currentPage, addedPages));
-      notify(`Inserted ${addedPages.length} page(s) after Page ${currentPage}`);
+      commitSnapshot(insertPagesAt(pages, currentPage, clonedPages), undefined, clonedSources, {
+        showThumbnails: true,
+      });
+      notify(
+        `Inserted ${clonedPages.length} page(s) from ${sourceTab.documentName} after Page ${currentPage}`
+      );
     } else {
-      commitSnapshot(insertPagesAt(pages, pages.length, addedPages));
-      notify(`Appended ${addedPages.length} page(s) to end`);
+      commitSnapshot(insertPagesAt(pages, pages.length, clonedPages), undefined, clonedSources, {
+        showThumbnails: true,
+      });
+      notify(`Appended ${clonedPages.length} page(s) from ${sourceTab.documentName}`);
     }
   };
 
   const applyCompressedBytes = useCallback(
     async (bytes: Uint8Array) => {
-      clearPdfRenderCache();
+      const tab = activeTabIdRef.current
+        ? tabsRef.current.find((t) => t.id === activeTabIdRef.current)
+        : null;
+      if (!tab) return;
+      for (const oldSrcId of tab.sources.keys()) {
+        clearPdfRenderCache(oldSrcId);
+      }
       const srcId = nextId("src");
       const asset: SourceAsset = {
         id: srcId,
         kind: "pdf",
-        name: documentName,
+        name: tab.documentName,
         bytes,
         mimeType: "application/pdf",
       };
       const loaded = await loadPdfPages(srcId, bytes);
-      setSources(new Map([[srcId, asset]]));
-      commitSnapshot(loaded, []);
+      updateTabById(tab.id, (cur) => ({
+        ...cur,
+        sources: new Map([[srcId, asset]]),
+        undoStack: [
+          ...cur.undoStack.slice(-39),
+          { pages: cur.pages, cutAfterIndices: cur.cutAfterIndices },
+        ],
+        redoStack: [],
+        pages: loaded,
+        cutAfterIndices: [],
+        isDirty: true,
+      }));
       notify(`Applied compressed PDF (${(bytes.byteLength / (1024 * 1024)).toFixed(2)} MB)`);
     },
-    [documentName, commitSnapshot, notify]
+    [updateTabById, notify]
   );
 
   return (
@@ -709,29 +1171,41 @@ export function App() {
         encompassConnected={encompassConnected}
         activeLoan={activeLoan}
         onOpen={handleOpenDialog}
+        onNewWindow={handleNewWindow}
         onSave={handleSave}
         onSaveAs={handleSaveAs}
         onJumpToPage={(n) => setScrollToPageSignal({ pageNumber: n, seq: Date.now() })}
         onFitWidth={() => {
-          setZoomMode("fit-width");
-          setCustomZoomScale(1);
+          updateActiveTab((tab) => ({ ...tab, zoomMode: "fit-width", customZoomScale: 1 }));
         }}
         onZoomIn={() => {
-          setZoomMode("custom");
-          setCustomZoomScale((s) => Math.min(3, Number((s + 0.15).toFixed(2))));
+          updateActiveTab((tab) => ({
+            ...tab,
+            zoomMode: "custom",
+            customZoomScale: Math.min(3, Number((tab.customZoomScale + 0.15).toFixed(2))),
+          }));
         }}
         onZoomOut={() => {
-          setZoomMode("custom");
-          setCustomZoomScale((s) => Math.max(0.4, Number((s - 0.15).toFixed(2))));
+          updateActiveTab((tab) => ({
+            ...tab,
+            zoomMode: "custom",
+            customZoomScale: Math.max(0.4, Number((tab.customZoomScale - 0.15).toFixed(2))),
+          }));
         }}
         onUndo={handleUndo}
         onRedo={handleRedo}
-        onToggleThumbnails={() => setShowThumbnails((v) => !v)}
-        onToggleAnnotateBar={() => setShowAnnotateBar((v) => !v)}
+        onToggleThumbnails={() =>
+          updateActiveTab((tab) => ({ ...tab, showThumbnails: !tab.showThumbnails }))
+        }
+        onToggleAnnotateBar={() => {
+          if (showAnnotateBar) setActiveTool("select");
+          setShowAnnotateBar((v) => !v);
+        }}
         onOpenScanCleanup={() => setShowScanCleanupModal(true)}
         onOpenCompress={() => setShowCompressModal(true)}
         onOpenAssemble={() => {
           setAssembleInitialAsset(null);
+          setAssembleInitialTab(null);
           setShowAssembleModal(true);
         }}
         onToggleEncompass={() => {
@@ -740,11 +1214,41 @@ export function App() {
           setShowEncompass((v) => !v);
         }}
         onOpenSaveEncompass={() => {
-          setEncompassTab("save");
           setPendingCompressedUploadBytes(null);
-          setShowEncompass(true);
+          setShowSaveToEfolderModal(true);
         }}
         onEmail={handleEmail}
+      />
+
+      <TabBar
+        tabs={tabs}
+        activeTabId={activeTabId}
+        onSelectTab={handleSelectTab}
+        onCloseTab={handleCloseTab}
+        onReorderTabs={(fromId, toId) => {
+          const next = reorderTabs(tabsRef.current, fromId, toId);
+          tabsRef.current = next;
+          setTabs(next);
+        }}
+        onPopOutTab={(id) => void handlePopOutTab(id)}
+        onCombineTab={(id) => {
+          const target = tabsRef.current.find((t) => t.id === id);
+          if (!target) return;
+          setAssembleInitialAsset(null);
+          setAssembleInitialTab(target);
+          setShowAssembleModal(true);
+        }}
+        onOpenNewTab={handleOpenDialog}
+        onOpenNewWindow={handleNewWindow}
+        onDroppedFiles={async (fileList) => {
+          for (const f of Array.from(fileList)) {
+            const lower = f.name.toLowerCase();
+            if (lower.endsWith(".pdf") || f.type === "application/pdf") {
+              const buf = new Uint8Array(await f.arrayBuffer());
+              await openPdfBytes(buf, f.name, null, null);
+            }
+          }
+        }}
       />
 
       {/* Auto-update banner */}
@@ -836,12 +1340,55 @@ export function App() {
             </button>
             <button
               onClick={() => resolvePendingDrop("open")}
-              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium cursor-pointer"
+              className="px-2.5 py-1 rounded-lg bg-sky-700 hover:bg-sky-600 text-white font-medium cursor-pointer"
             >
-              Open as New
+              Open in New Tab
             </button>
             <button
               onClick={() => resolvePendingDrop("cancel")}
+              className="px-2.5 py-1 rounded-lg text-slate-400 hover:text-slate-200 cursor-pointer"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Dropped document tab choice bar */}
+      {pendingDropTab && (
+        <div className="shrink-0 bg-indigo-950/90 border-b border-indigo-600/60 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="text-indigo-100">
+            Combine <strong className="font-semibold">{pendingDropTab.documentName}</strong> (
+            {pendingDropTab.pages.length}p) into{" "}
+            <strong className="font-semibold">{documentName}</strong>:
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              onClick={() => resolvePendingDropTab("replace")}
+              className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-medium cursor-pointer"
+            >
+              Replace Page {currentPage}
+            </button>
+            <button
+              onClick={() => resolvePendingDropTab("insert-after")}
+              className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium cursor-pointer"
+            >
+              Insert All After Page {currentPage}
+            </button>
+            <button
+              onClick={() => resolvePendingDropTab("append")}
+              className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium cursor-pointer"
+            >
+              Append to End
+            </button>
+            <button
+              onClick={() => resolvePendingDropTab("pick")}
+              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 font-medium cursor-pointer"
+            >
+              Pick Specific Pages…
+            </button>
+            <button
+              onClick={() => resolvePendingDropTab("cancel")}
               className="px-2.5 py-1 rounded-lg text-slate-400 hover:text-slate-200 cursor-pointer"
             >
               Cancel
@@ -865,6 +1412,7 @@ export function App() {
             onRotatePages={handleRotatePages}
             onDeletePages={handleDeletePages}
             onReorderPages={handleReorderPages}
+            onDropTabAfterIndex={handleDropTabAfterIndex}
             onToggleCut={handleToggleCut}
             onSplitNow={handleSplitNow}
             onExtractSelected={handleExtractSelected}
@@ -872,6 +1420,7 @@ export function App() {
         )}
 
         <ContinuousViewer
+          key={activeTab?.id ?? "empty"}
           pages={pages}
           sources={sources}
           zoomMode={zoomMode}
@@ -884,7 +1433,11 @@ export function App() {
           onSetActiveTool={setActiveTool}
           onToggleFlattenOnSave={() => setFlattenOnSave((v) => !v)}
           onOpenStampModal={() => setShowStampModal(true)}
-          onCurrentPageChange={setCurrentPage}
+          onCurrentPageChange={(pg) =>
+            updateActiveTab((tab) =>
+              tab.currentPage === pg ? tab : { ...tab, currentPage: pg }
+            )
+          }
           onAddAnnotation={handleAddAnnotation}
           onUpdateAnnotation={handleUpdateAnnotation}
           onDeleteAnnotation={handleDeleteAnnotation}
@@ -894,6 +1447,7 @@ export function App() {
             setShowEncompass(true);
           }}
           onDroppedFiles={handleDroppedFiles}
+          onDroppedTab={handleDroppedTabOnCanvas}
           scrollToPageSignal={scrollToPageSignal}
         />
 
@@ -906,29 +1460,29 @@ export function App() {
             pendingCompressedUploadBytes={pendingCompressedUploadBytes}
             onStatusChange={setEncompassConnected}
             onOpenAttachment={async (bytes, filename, loanCtx) => {
-              await openPdfBytes(bytes, filename, null, loanCtx);
+              const converted = filename.toLowerCase().endsWith(".pdf")
+                ? { name: filename, path: "", kind: "pdf" as const, mimeType: "application/pdf", bytes }
+                : await convertRawToSource(filename, bytes);
+              if (!converted) return;
+              await openSourceAsTab(converted, loanCtx);
               notify(`Opened ${filename} from Encompass`);
             }}
-            onAssembleAttachment={(bytes, filename) => {
+            onAssembleAttachment={async (bytes, filename) => {
+              const converted = filename.toLowerCase().endsWith(".pdf")
+                ? { name: filename, path: "", kind: "pdf" as const, mimeType: "application/pdf", bytes }
+                : await convertRawToSource(filename, bytes);
+              if (!converted) return;
+              setAssembleInitialTab(null);
               setAssembleInitialAsset({
                 id: nextId("src"),
-                kind: "pdf",
-                name: filename,
-                bytes,
-                mimeType: "application/pdf",
+                kind: converted.kind,
+                name: converted.name,
+                bytes: converted.bytes,
+                mimeType: converted.mimeType,
               });
               setShowAssembleModal(true);
             }}
-            onBuildUploadBytes={async (compressUnder10) => {
-              if (!compressUnder10) {
-                return await buildCurrentPdfBytes();
-              }
-              const res = await compressPdfToTargetMb(sources, pages, 10, {
-                grayscale: false,
-                flatten: true,
-              });
-              return res.bytes;
-            }}
+            onBuildUploadBytes={buildEncompassUploadBytes}
             onClose={() => {
               setShowEncompass(false);
               setPendingCompressedUploadBytes(null);
@@ -964,8 +1518,7 @@ export function App() {
           onApplyCompressedBytes={applyCompressedBytes}
           onSaveCompressedToEncompass={(bytes) => {
             setPendingCompressedUploadBytes(bytes);
-            setEncompassTab("save");
-            setShowEncompass(true);
+            setShowSaveToEfolderModal(true);
           }}
           onClose={() => setShowCompressModal(false)}
         />
@@ -979,7 +1532,7 @@ export function App() {
           onDeleteBlankPages={handleDeletePages}
           onApplyCleanedPages={(updated) => {
             commitSnapshot(updated);
-            notify("Cleaned scan pages (⌘Z to undo)");
+            notify("Cleaned up document pages (⌘Z to undo)");
           }}
           onClose={() => setShowScanCleanupModal(false)}
         />
@@ -989,20 +1542,17 @@ export function App() {
         <SideBySideModal
           currentPageNumber={currentPage}
           initialAsset={assembleInitialAsset}
+          initialTab={assembleInitialTab}
+          openTabs={tabs.filter((t) => t.id !== activeTabId)}
           onInsertPages={(newAssets, newPages, mode) => {
-            setSources((prev) => {
-              const next = new Map(prev);
-              for (const a of newAssets) next.set(a.id, a);
-              return next;
-            });
             if (mode === "replace-current") {
-              commitSnapshot(replacePageAt(pages, currentPage - 1, newPages, false));
+              commitSnapshot(replacePageAt(pages, currentPage - 1, newPages, false), undefined, newAssets);
               notify(`Replaced Page ${currentPage}`);
             } else if (mode === "after-current") {
-              commitSnapshot(insertPagesAt(pages, currentPage, newPages));
+              commitSnapshot(insertPagesAt(pages, currentPage, newPages), undefined, newAssets);
               notify(`Inserted ${newPages.length} page(s) after Page ${currentPage}`);
             } else {
-              commitSnapshot(insertPagesAt(pages, pages.length, newPages));
+              commitSnapshot(insertPagesAt(pages, pages.length, newPages), undefined, newAssets);
               notify(`Appended ${newPages.length} page(s) to end`);
             }
           }}
@@ -1010,7 +1560,37 @@ export function App() {
             setEncompassTab("browse");
             setShowEncompass(true);
           }}
-          onClose={() => setShowAssembleModal(false)}
+          onClose={() => {
+            setShowAssembleModal(false);
+            setAssembleInitialAsset(null);
+            setAssembleInitialTab(null);
+          }}
+        />
+      )}
+
+      {showSaveToEfolderModal && pages.length > 0 && (
+        <SaveToEfolderModal
+          documentName={documentName}
+          activeLoan={activeLoan}
+          lastSelectedLoan={lastEncompassLoan}
+          pendingCompressedUploadBytes={pendingCompressedUploadBytes}
+          onBuildUploadBytes={buildEncompassUploadBytes}
+          onSelectLoanHistory={(loan) => setLastEncompassLoan(loan)}
+          onStatusChange={setEncompassConnected}
+          onOpenSettings={() => {
+            setShowSaveToEfolderModal(false);
+            setPendingCompressedUploadBytes(null);
+            setEncompassTab("settings");
+            setShowEncompass(true);
+          }}
+          onUploadSuccess={(loan, destLabel) => {
+            setPendingCompressedUploadBytes(null);
+            notify(`Saved to ${destLabel} (${loan.borrowerName} #${loan.loanNumber})`);
+          }}
+          onClose={() => {
+            setShowSaveToEfolderModal(false);
+            setPendingCompressedUploadBytes(null);
+          }}
         />
       )}
 

@@ -20,7 +20,9 @@
   },
   "dependencies": {
     "electron-updater": "^6.8.11",
+    "heic-convert": "^2.1.0",
     "lucide-react": "^0.510.0",
+    "mammoth": "^1.13.1",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^4.10.38",
     "react": "^19.2.0",

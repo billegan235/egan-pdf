@@ -8,7 +8,7 @@ const GITHUB_REPO = "egan-pdf";
 const RELEASES_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases`;
 const FOUR_HOURS_MS = 4 * 60 * 60 * 1000;
 
-let getWindowFn: () => BrowserWindow | null = () => null;
+let getWindowsFn: () => BrowserWindow[] = () => BrowserWindow.getAllWindows();
 let initialized = false;
 let manualCheckInProgress = false;
 
@@ -19,9 +19,10 @@ let currentStatus: UpdateStatus = {
 
 function setStatus(next: UpdateStatus): void {
   currentStatus = next;
-  const win = getWindowFn();
-  if (win && !win.isDestroyed()) {
-    win.webContents.send("updater:status", currentStatus);
+  for (const win of getWindowsFn()) {
+    if (win && !win.isDestroyed()) {
+      win.webContents.send("updater:status", currentStatus);
+    }
   }
 }
 
@@ -138,8 +139,14 @@ export function installUpdate(): void {
   }
 }
 
-export function initAutoUpdater(getWindow: () => BrowserWindow | null): void {
-  getWindowFn = getWindow;
+export function initAutoUpdater(
+  getWindow?: () => BrowserWindow | BrowserWindow[] | null
+): void {
+  getWindowsFn = () => {
+    const res = getWindow ? getWindow() : BrowserWindow.getAllWindows();
+    if (!res) return BrowserWindow.getAllWindows();
+    return Array.isArray(res) ? res : [res];
+  };
   if (initialized) return;
   initialized = true;
 

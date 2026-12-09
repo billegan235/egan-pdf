@@ -6,8 +6,6 @@ import {
   EyeOff,
   FilePlus2,
   FolderOpen,
-  Hand,
-  MousePointer2,
   PenTool,
   ShieldCheck,
   Stamp,
@@ -15,6 +13,7 @@ import {
   Type,
 } from "lucide-react";
 import type { SavedStamp } from "../../electron/types";
+import { EGAN_TAB_DRAG_MIME } from "../lib/tabManager";
 import type { ActiveTool, PageAnnotation, PageRef, SourceAsset } from "../types/pdf";
 import { getEffectivePageSize, nextId } from "../lib/pdfEngine";
 import { renderBasePageToCanvas } from "../lib/pdfRender";
@@ -139,7 +138,6 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
   };
 
   const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (activeTool === "hand") return;
     if (e.target !== e.currentTarget) return;
 
     onSelectAnn(null);
@@ -290,7 +288,6 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
               height: `${ann.height * 100}%`,
             }}
             onMouseDown={(e) => {
-              if (activeTool === "hand") return;
               e.stopPropagation();
               onSelectAnn(ann.id);
               setDragMove({
@@ -307,9 +304,9 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
                 setEditingAnnId(ann.id);
               }
             }}
-            className={`absolute group ${
-              activeTool === "hand" ? "pointer-events-none" : "cursor-move"
-            } ${isSel ? "ring-2 ring-sky-500 ring-offset-1" : ""}`}
+            className={`absolute group cursor-move ${
+              isSel ? "ring-2 ring-sky-500 ring-offset-1" : ""
+            }`}
           >
             {ann.kind === "whiteout" && (
               <div className="w-full h-full bg-white border border-slate-300/60" />
@@ -428,6 +425,7 @@ interface ContinuousViewerProps {
   onOpenFile: () => void;
   onOpenEncompass: () => void;
   onDroppedFiles: (files: FileList) => void;
+  onDroppedTab?: (tabId: string) => void;
   scrollToPageSignal: { pageNumber: number; seq: number } | null;
 }
 
@@ -450,13 +448,14 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
   onOpenFile,
   onOpenEncompass,
   onDroppedFiles,
+  onDroppedTab,
   scrollToPageSignal,
 }) => {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const pageElMapRef = useRef<Map<number, HTMLDivElement>>(new Map());
   const [containerWidth, setContainerWidth] = useState(900);
   const [selectedAnnId, setSelectedAnnId] = useState<string | null>(null);
-  const [isDraggingOver, setIsDraggingOver] = useState(false);
+  const [dragKind, setDragKind] = useState<"files" | "tab" | null>(null);
 
   const registerPageEl = useCallback((pageNum: number, el: HTMLDivElement | null) => {
     if (el) pageElMapRef.current.set(pageNum, el);
@@ -509,12 +508,21 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
     }
   }, [scrollToPageSignal]);
 
-  // Delete selected annotation with Backspace / Delete
+  // Delete selected annotation with Backspace / Delete, or Escape to exit placement tool
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!selectedAnnId) return;
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if (e.key === "Escape") {
+        if (activeTool !== "select") {
+          onSetActiveTool("select");
+        }
+        if (selectedAnnId) {
+          setSelectedAnnId(null);
+        }
+        return;
+      }
+      if (!selectedAnnId) return;
       if (e.key === "Backspace" || e.key === "Delete") {
         const owner = pages.find((p) => p.annotations.some((a) => a.id === selectedAnnId));
         if (owner) {
@@ -526,7 +534,7 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [selectedAnnId, pages, onDeleteAnnotation]);
+  }, [selectedAnnId, pages, onDeleteAnnotation, activeTool, onSetActiveTool]);
 
   const computePageDisplayWidth = (page: PageRef) => {
     const eff = getEffectivePageSize(page);
@@ -541,18 +549,29 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
     <div
       className="relative flex-1 flex flex-col bg-slate-950 overflow-hidden"
       onDragOver={(e) => {
-        e.preventDefault();
-        setIsDraggingOver(true);
+        if (e.dataTransfer.types.includes(EGAN_TAB_DRAG_MIME)) {
+          e.preventDefault();
+          setDragKind("tab");
+        } else if (e.dataTransfer.types.includes("Files")) {
+          e.preventDefault();
+          setDragKind("files");
+        }
       }}
       onDragLeave={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-          setIsDraggingOver(false);
+          setDragKind(null);
         }
       }}
       onDrop={(e) => {
-        e.preventDefault();
-        setIsDraggingOver(false);
+        setDragKind(null);
+        const tabId = e.dataTransfer.getData(EGAN_TAB_DRAG_MIME);
+        if (tabId) {
+          e.preventDefault();
+          onDroppedTab?.(tabId);
+          return;
+        }
         if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          e.preventDefault();
           onDroppedFiles(e.dataTransfer.files);
         }
       }}
@@ -561,8 +580,6 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
       {pages.length > 0 && showAnnotateBar && (
         <div className="shrink-0 bg-slate-900/95 border-b border-slate-800 px-3 py-1.5 flex flex-wrap items-center justify-center gap-1.5 select-none">
           {[
-            { id: "hand", label: "Scroll", icon: Hand },
-            { id: "select", label: "Move", icon: MousePointer2 },
             { id: "text", label: "Text", icon: Type },
             { id: "date", label: "Today's Date", icon: Calendar },
             { id: "stamp", label: activeStamp ? `Sign (${activeStamp.label})` : "Signature / Stamp", icon: PenTool },
@@ -574,7 +591,12 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
             return (
               <button
                 key={item.id}
+                title={active ? "Click again or press Esc to turn off" : undefined}
                 onClick={() => {
+                  if (active) {
+                    onSetActiveTool("select");
+                    return;
+                  }
                   if (item.id === "stamp" && !activeStamp) {
                     onOpenStampModal();
                   }
@@ -605,7 +627,7 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
           <div className="h-4 w-px bg-slate-700 mx-1" />
 
           <label
-            title="Locks form fields & signatures into the PDF when saving so lender portals display them cleanly"
+            title="Permanently locks form fields, signatures, and edits into the PDF when saving so nothing can be moved or changed later"
             className="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer px-1.5"
           >
             <input
@@ -615,7 +637,7 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
               className="rounded border-slate-600 bg-slate-800 text-sky-500"
             />
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Flatten on Save</span>
+            <span>Lock in All Changes</span>
           </label>
         </div>
       )}
@@ -633,10 +655,10 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
               </div>
               <div className="space-y-1.5">
                 <h1 className="text-xl font-semibold text-slate-100">
-                  Drop a PDF or closing package here
+                  Drop anything here
                 </h1>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  Opens directly in locked <span className="text-slate-200 font-medium">single-page continuous scroll</span> (fit-to-width) — zero ads, zero sidebars, zero accounts.
+                  PDFs, Word docs (.docx, .doc), iPhone photos (.heic), JPG, PNG, and scans — always opens in locked <span className="text-slate-200 font-medium">single-page continuous scroll</span> with zero ads or accounts.
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
@@ -645,7 +667,7 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
                   className="px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-2 shadow-lg shadow-sky-900/30 cursor-pointer"
                 >
                   <FolderOpen className="w-4 h-4" />
-                  <span>Open Local PDF…</span>
+                  <span>Open File…</span>
                 </button>
                 <button
                   onClick={onOpenEncompass}
@@ -680,11 +702,13 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
       </div>
 
       {/* Drag-over Visual Overlay */}
-      {isDraggingOver && (
+      {dragKind && (
         <div className="absolute inset-0 z-40 bg-sky-950/75 backdrop-blur-xs border-4 border-dashed border-sky-400 flex items-center justify-center pointer-events-none">
           <div className="bg-slate-900 border border-sky-500/50 rounded-2xl px-6 py-4 text-center shadow-2xl">
             <p className="text-sm font-semibold text-sky-300">
-              Drop PDF or scanned image to open or add pages
+              {dragKind === "tab"
+                ? "Drop tab here to combine, insert, or replace pages"
+                : "Drop PDF, Word doc, or photo to open or add pages"}
             </p>
           </div>
         </div>

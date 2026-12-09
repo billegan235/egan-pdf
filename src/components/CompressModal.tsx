@@ -139,7 +139,7 @@ export const CompressModal: React.FC<CompressModalProps> = ({
                 onChange={(e) => setFlatten(e.target.checked)}
                 className="rounded border-slate-600 bg-slate-800 text-emerald-500"
               />
-              <span>Flatten forms &amp; signatures for lender portals</span>
+              <span>Lock in all changes (forms &amp; signatures) for lender portals</span>
             </label>
           </div>
 
@@ -204,18 +204,21 @@ export const CompressModal: React.FC<CompressModalProps> = ({
                   <Download className="w-3.5 h-3.5" />
                   <span>Save Copy…</span>
                 </button>
-                {activeLoan && (
-                  <button
-                    onClick={() => {
-                      onSaveCompressedToEncompass(result.bytes);
-                      onClose();
-                    }}
-                    className="w-full py-1.5 px-3 rounded-lg bg-sky-600/25 hover:bg-sky-600/35 border border-sky-500/40 text-sky-300 text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <FileUp className="w-3.5 h-3.5" />
-                    <span>Upload Compressed PDF to Encompass…</span>
-                  </button>
-                )}
+                <button
+                  onClick={() => {
+                    onSaveCompressedToEncompass(result.bytes);
+                    onClose();
+                  }}
+                  title={
+                    activeLoan
+                      ? `Upload compressed PDF to ${activeLoan.borrowerName} (#${activeLoan.loanNumber})`
+                      : "Choose a loan and upload compressed PDF to Encompass eFolder"
+                  }
+                  className="w-full py-1.5 px-3 rounded-lg bg-sky-600/25 hover:bg-sky-600/35 border border-sky-500/40 text-sky-300 text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <FileUp className="w-3.5 h-3.5" />
+                  <span>Save Compressed PDF to eFolder…</span>
+                </button>
               </div>
             </div>
           )}

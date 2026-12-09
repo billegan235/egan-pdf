@@ -19,6 +19,11 @@ import type {
   EncompassLoanSummary,
 } from "../../electron/types";
 import type { ActiveLoanContext } from "../types/pdf";
+import { activeLoanToSummary } from "../lib/efolderHelpers";
+import {
+  EfolderDestinationPicker,
+  type EfolderDestMode,
+} from "./EfolderDestinationPicker";
 
 interface EncompassDrawerProps {
   initialTab: "browse" | "save" | "settings";
@@ -32,7 +37,7 @@ interface EncompassDrawerProps {
     filename: string,
     loanCtx: ActiveLoanContext
   ) => Promise<void>;
-  onAssembleAttachment: (bytes: Uint8Array, filename: string) => void;
+  onAssembleAttachment: (bytes: Uint8Array, filename: string) => void | Promise<void>;
   onBuildUploadBytes: (compressUnder10Mb: boolean) => Promise<Uint8Array>;
   onClose: () => void;
 }
@@ -74,14 +79,7 @@ export const EncompassDrawer: React.FC<EncompassDrawerProps> = ({
   const [searching, setSearching] = useState(false);
   const [loans, setLoans] = useState<EncompassLoanSummary[]>([]);
   const [selectedLoan, setSelectedLoan] = useState<EncompassLoanSummary | null>(
-    activeLoan
-      ? {
-          loanGuid: activeLoan.loanGuid,
-          loanNumber: activeLoan.loanNumber,
-          borrowerName: activeLoan.borrowerName,
-          loanFolder: "",
-        }
-      : null
+    activeLoanToSummary(activeLoan)
   );
   const [loadingEfolder, setLoadingEfolder] = useState(false);
   const [documents, setDocuments] = useState<EncompassDocument[]>([]);
@@ -90,7 +88,7 @@ export const EncompassDrawer: React.FC<EncompassDrawerProps> = ({
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
   // Save to Encompass form
-  const [destMode, setDestMode] = useState<"existing" | "new" | "unassigned">(
+  const [destMode, setDestMode] = useState<EfolderDestMode>(
     activeLoan?.documentId ? "existing" : "unassigned"
   );
   const [targetDocId, setTargetDocId] = useState(activeLoan?.documentId ?? "");
@@ -263,7 +261,7 @@ export const EncompassDrawer: React.FC<EncompassDrawerProps> = ({
           documentTitle: att.documentTitle,
         });
       } else {
-        onAssembleAttachment(res.bytes, fname);
+        await onAssembleAttachment(res.bytes, fname);
       }
     } finally {
       setDownloadingId(null);
@@ -551,11 +549,23 @@ export const EncompassDrawer: React.FC<EncompassDrawerProps> = ({
               </div>
             ) : (
               <>
-                <div className="p-3 rounded-xl bg-slate-800/70 border border-slate-700">
-                  <div className="text-[11px] text-slate-400">Target Loan</div>
-                  <div className="text-xs font-semibold text-slate-100">
-                    {selectedLoan.borrowerName} (#{selectedLoan.loanNumber})
+                <div className="p-3 rounded-xl bg-slate-800/70 border border-slate-700 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[11px] text-slate-400">Target Loan</div>
+                    <div className="text-xs font-semibold text-slate-100 truncate">
+                      {selectedLoan.borrowerName} (#{selectedLoan.loanNumber})
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedLoan(null);
+                      setTab("browse");
+                    }}
+                    className="shrink-0 text-[11px] text-sky-400 hover:underline cursor-pointer"
+                  >
+                    Change Loan
+                  </button>
                 </div>
 
                 {pendingCompressedUploadBytes && (
@@ -584,57 +594,22 @@ export const EncompassDrawer: React.FC<EncompassDrawerProps> = ({
                   />
                 </div>
 
-                <div className="space-y-2">
-                  <span className="block text-[11px] text-slate-400">eFolder Destination</span>
-                  <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
-                    <input
-                      type="radio"
-                      checked={destMode === "existing"}
-                      onChange={() => setDestMode("existing")}
-                    />
-                    <span>Attach to Existing Document</span>
-                  </label>
-                  {destMode === "existing" && (
-                    <select
-                      value={targetDocId}
-                      onChange={(e) => setTargetDocId(e.target.value)}
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-100"
-                    >
-                      {documents.map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.title}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-
-                  <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
-                    <input
-                      type="radio"
-                      checked={destMode === "new"}
-                      onChange={() => setDestMode("new")}
-                    />
-                    <span>Create New Document Bucket</span>
-                  </label>
-                  {destMode === "new" && (
-                    <input
-                      type="text"
-                      value={newDocName}
-                      onChange={(e) => setNewDocName(e.target.value)}
-                      placeholder="e.g. Closing Package"
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-100"
-                    />
-                  )}
-
-                  <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
-                    <input
-                      type="radio"
-                      checked={destMode === "unassigned"}
-                      onChange={() => setDestMode("unassigned")}
-                    />
-                    <span>Unassigned Files</span>
-                  </label>
-                </div>
+                <EfolderDestinationPicker
+                  compact
+                  documents={documents}
+                  loadingDocuments={loadingEfolder}
+                  destMode={destMode}
+                  targetDocId={targetDocId}
+                  newDocName={newDocName}
+                  onChangeDestMode={(mode) => {
+                    setDestMode(mode);
+                    if (mode === "existing" && !targetDocId && documents.length > 0) {
+                      setTargetDocId(documents[0].id);
+                    }
+                  }}
+                  onChangeTargetDocId={setTargetDocId}
+                  onChangeNewDocName={setNewDocName}
+                />
 
                 {!pendingCompressedUploadBytes && (
                   <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer pt-1">

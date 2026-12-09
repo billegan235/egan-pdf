@@ -2,6 +2,8 @@ export interface OpenFileResult {
   name: string;
   path: string;
   bytes: Uint8Array;
+  kind?: "pdf" | "image";
+  mimeType?: string;
 }
 
 export interface PageSourceFileResult {
@@ -102,10 +104,16 @@ export interface UpdateStatus {
 
 export interface ClearPdfBridge {
   signalRendererReady: () => void;
+  openNewWindow: (initialFile?: OpenFileResult) => Promise<void>;
+  closeCurrentWindow: () => void;
   onExternalFileOpen: (cb: (file: OpenFileResult) => void) => () => void;
   onMenuCommand: (cb: (cmd: string) => void) => () => void;
-  openPdfDialog: (multi?: boolean) => Promise<OpenFileResult[]>;
+  openPdfDialog: (multi?: boolean) => Promise<PageSourceFileResult[]>;
   openPageSourceDialog: (multi?: boolean) => Promise<PageSourceFileResult[]>;
+  convertFileBytes: (
+    name: string,
+    bytes: Uint8Array
+  ) => Promise<{ ok: boolean; file?: PageSourceFileResult; error?: string }>;
   readFilePath: (filePath: string) => Promise<PageSourceFileResult | null>;
   savePdf: (filePath: string | null, bytes: Uint8Array, suggestedName?: string) => Promise<SaveFileResult>;
   savePdfAs: (bytes: Uint8Array, suggestedName?: string) => Promise<SaveFileResult>;

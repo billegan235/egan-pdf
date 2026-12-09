@@ -10,6 +10,7 @@ import {
 import type { PageRef, SourceAsset } from "../types/pdf";
 import { getEffectivePageSize } from "../lib/pdfEngine";
 import { paintAnnotationsOnCanvas, renderBasePageToCanvas } from "../lib/pdfRender";
+import { EGAN_TAB_DRAG_MIME } from "../lib/tabManager";
 
 interface ThumbnailItemProps {
   page: PageRef;
@@ -24,8 +25,9 @@ interface ThumbnailItemProps {
   onDeletePage: (pageId: string) => void;
   onDragStart: (index: number) => void;
   onDragOver: (e: React.DragEvent, index: number) => void;
-  onDrop: (index: number) => void;
+  onDrop: (e: React.DragEvent, index: number) => void;
   isDragOver: boolean;
+  dragOverLabel?: string;
   onContextMenu: (e: React.MouseEvent, index: number) => void;
 }
 
@@ -44,6 +46,7 @@ const ThumbnailItem: React.FC<ThumbnailItemProps> = ({
   onDragOver,
   onDrop,
   isDragOver,
+  dragOverLabel,
   onContextMenu,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -98,7 +101,7 @@ const ThumbnailItem: React.FC<ThumbnailItemProps> = ({
       draggable
       onDragStart={() => onDragStart(index)}
       onDragOver={(e) => onDragOver(e, index)}
-      onDrop={() => onDrop(index)}
+      onDrop={(e) => onDrop(e, index)}
       onClick={(e) => onSelect(index, e)}
       onContextMenu={(e) => onContextMenu(e, index)}
       className={`group relative rounded-xl p-2 transition cursor-pointer border ${
@@ -155,11 +158,15 @@ const ThumbnailItem: React.FC<ThumbnailItemProps> = ({
 
       <div className="mt-1.5 flex items-center justify-between px-1">
         <span className="text-[11px] font-medium text-slate-300">Page {index + 1}</span>
-        {page.enhancedImageBytes && (
+        {isDragOver && dragOverLabel ? (
+          <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/25 text-sky-300 font-medium">
+            {dragOverLabel}
+          </span>
+        ) : page.enhancedImageBytes ? (
           <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">
             Cleaned
           </span>
-        )}
+        ) : null}
       </div>
     </div>
   );
@@ -177,6 +184,7 @@ interface ThumbnailRailProps {
   onRotatePages: (ids: Set<string>) => void;
   onDeletePages: (ids: Set<string>) => void;
   onReorderPages: (fromIndex: number, toIndex: number) => void;
+  onDropTabAfterIndex?: (tabId: string, afterIndex: number) => void;
   onToggleCut: (afterIndex: number) => void;
   onSplitNow: () => void;
   onExtractSelected: () => void;
@@ -194,12 +202,14 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
   onRotatePages,
   onDeletePages,
   onReorderPages,
+  onDropTabAfterIndex,
   onToggleCut,
   onSplitNow,
   onExtractSelected,
 }) => {
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState<number | null>(null);
+  const [tabDragOver, setTabDragOver] = useState<number | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -290,16 +300,27 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
                 onDragStart={(idx) => setDragFrom(idx)}
                 onDragOver={(e, idx) => {
                   e.preventDefault();
-                  setDragOver(idx);
+                  if (e.dataTransfer.types.includes(EGAN_TAB_DRAG_MIME)) {
+                    setTabDragOver(idx);
+                  } else {
+                    setDragOver(idx);
+                  }
                 }}
-                onDrop={(idx) => {
-                  if (dragFrom !== null && dragFrom !== idx) {
+                onDrop={(e, idx) => {
+                  const droppedTabId = e.dataTransfer.getData(EGAN_TAB_DRAG_MIME);
+                  if (droppedTabId) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onDropTabAfterIndex?.(droppedTabId, idx);
+                  } else if (dragFrom !== null && dragFrom !== idx) {
                     onReorderPages(dragFrom, idx);
                   }
                   setDragFrom(null);
                   setDragOver(null);
+                  setTabDragOver(null);
                 }}
-                isDragOver={dragOver === index && dragFrom !== index}
+                isDragOver={tabDragOver === index || (dragOver === index && dragFrom !== index)}
+                dragOverLabel={tabDragOver === index ? "Insert tab below" : undefined}
                 onContextMenu={(e, idx) => {
                   e.preventDefault();
                   setContextMenu({ x: e.clientX, y: e.clientY, index: idx, pageId: page.id });

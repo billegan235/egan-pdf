@@ -3,6 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from "electron";
+import { convertFileToSource } from "./converter";
+import { classifyFileExtension, SUPPORTED_EXTENSIONS } from "./converterLogic";
 import { EncompassApiClient } from "./encompassClient";
 import {
   clearStoredEncompassCredentials,
@@ -28,74 +30,111 @@ import type {
 const isDev = Boolean(process.env.VITE_DEV_SERVER_URL) || !app.isPackaged;
 const DEV_URL = process.env.VITE_DEV_SERVER_URL || "http://127.0.0.1:5176";
 
-let mainWindow: BrowserWindow | null = null;
-let rendererReady = false;
-const pendingFilePaths: string[] = [];
+interface WindowEntry {
+  win: BrowserWindow;
+  ready: boolean;
+  pendingItems: Array<
+    { kind: "path"; filePath: string } | { kind: "file"; file: OpenFileResult }
+  >;
+}
+
+const windows = new Map<number, WindowEntry>();
+let lastFocusedWindowId: number | null = null;
+const startupPendingPaths: string[] = [];
 
 const encompassClient = new EncompassApiClient();
 
-function extractPdfPathsFromArgv(argv: string[]): string[] {
+function getTargetWindowEntry(): WindowEntry | null {
+  const focused = BrowserWindow.getFocusedWindow();
+  if (focused && !focused.isDestroyed()) {
+    const entry = windows.get(focused.id);
+    if (entry) return entry;
+  }
+  if (lastFocusedWindowId !== null) {
+    const entry = windows.get(lastFocusedWindowId);
+    if (entry && !entry.win.isDestroyed()) return entry;
+  }
+  for (const entry of windows.values()) {
+    if (!entry.win.isDestroyed()) return entry;
+  }
+  return null;
+}
+
+function extractSupportedPathsFromArgv(argv: string[]): string[] {
   return argv.filter((arg) => {
     if (!arg || arg.startsWith("-")) return false;
-    return arg.toLowerCase().endsWith(".pdf") && fs.existsSync(arg);
+    return classifyFileExtension(arg) !== "unsupported" && fs.existsSync(arg);
   });
 }
 
-function readOpenFile(filePath: string): OpenFileResult | null {
+async function readAndConvertPath(filePath: string): Promise<PageSourceFileResult | null> {
   try {
     const buf = fs.readFileSync(filePath);
-    return {
+    return await convertFileToSource({
       name: path.basename(filePath),
-      path: filePath,
       bytes: new Uint8Array(buf),
-    };
+      filePath,
+    });
   } catch {
     return null;
   }
 }
 
-function detectMimeAndKind(filePath: string): { kind: "pdf" | "image"; mimeType: string } | null {
-  const ext = path.extname(filePath).toLowerCase();
-  if (ext === ".pdf") return { kind: "pdf", mimeType: "application/pdf" };
-  if (ext === ".png") return { kind: "image", mimeType: "image/png" };
-  if (ext === ".jpg" || ext === ".jpeg") return { kind: "image", mimeType: "image/jpeg" };
-  if (ext === ".webp") return { kind: "image", mimeType: "image/webp" };
-  return null;
-}
-
-function dispatchExternalFile(filePath: string): void {
+async function dispatchExternalFile(filePath: string): Promise<void> {
   if (!filePath || !fs.existsSync(filePath)) return;
-  if (!mainWindow) {
-    pendingFilePaths.push(filePath);
+  const target = getTargetWindowEntry();
+  if (!target) {
+    startupPendingPaths.push(filePath);
     if (app.isReady()) {
       createWindow();
     }
     return;
   }
-  if (!rendererReady) {
-    pendingFilePaths.push(filePath);
+  if (!target.ready) {
+    target.pendingItems.push({ kind: "path", filePath });
     return;
   }
-  const file = readOpenFile(filePath);
+  const file = await readAndConvertPath(filePath);
   if (file) {
-    mainWindow.webContents.send("file:opened-external", file);
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.focus();
+    target.win.webContents.send("file:opened-external", file);
+    if (target.win.isMinimized()) target.win.restore();
+    target.win.focus();
   }
 }
 
-function flushPendingFiles(): void {
-  while (pendingFilePaths.length > 0) {
-    const nextPath = pendingFilePaths.shift();
-    if (nextPath) {
-      dispatchExternalFile(nextPath);
+async function flushWindowPending(entry: WindowEntry): Promise<void> {
+  if (!entry.ready || entry.win.isDestroyed()) return;
+  while (startupPendingPaths.length > 0) {
+    const nextPath = startupPendingPaths.shift();
+    if (nextPath && fs.existsSync(nextPath)) {
+      const file = await readAndConvertPath(nextPath);
+      if (file && !entry.win.isDestroyed()) {
+        entry.win.webContents.send("file:opened-external", file);
+      }
+    }
+  }
+  while (entry.pendingItems.length > 0) {
+    const item = entry.pendingItems.shift();
+    if (!item) continue;
+    if (item.kind === "file") {
+      entry.win.webContents.send("file:opened-external", item.file);
+    } else if (fs.existsSync(item.filePath)) {
+      const file = await readAndConvertPath(item.filePath);
+      if (file && !entry.win.isDestroyed()) {
+        entry.win.webContents.send("file:opened-external", file);
+      }
     }
   }
 }
 
 function sendMenuCommand(cmd: string): void {
-  if (mainWindow && rendererReady) {
-    mainWindow.webContents.send("menu:command", cmd);
+  const target = getTargetWindowEntry();
+  if (target && target.ready && !target.win.isDestroyed()) {
+    target.win.webContents.send("menu:command", cmd);
+    return;
+  }
+  if (cmd === "open" && app.isReady() && windows.size === 0) {
+    createWindow();
   }
 }
 
@@ -136,7 +175,14 @@ function buildAppMenu(): void {
       label: "File",
       submenu: [
         {
-          label: "Open PDF…",
+          label: "New Window",
+          accelerator: "CmdOrCtrl+N",
+          click: () => {
+            createWindow();
+          },
+        },
+        {
+          label: "Open PDF in New Tab…",
           accelerator: "CmdOrCtrl+O",
           click: () => sendMenuCommand("open"),
         },
@@ -167,7 +213,17 @@ function buildAppMenu(): void {
           click: () => sendMenuCommand("email"),
         },
         { type: "separator" },
-        isMac ? { role: "close" } : { role: "quit" },
+        {
+          label: "Close Tab",
+          accelerator: "CmdOrCtrl+W",
+          click: () => sendMenuCommand("close-tab"),
+        },
+        {
+          label: "Close Window",
+          accelerator: "CmdOrCtrl+Shift+W",
+          role: "close",
+        },
+        ...(isMac ? [] : [{ role: "quit" as const }]),
       ],
     },
     {
@@ -237,7 +293,7 @@ function buildAppMenu(): void {
         },
         { type: "separator" },
         {
-          label: "Clean Scan & Remove Blanks…",
+          label: "Clean Up Doc & Remove Blanks…",
           click: () => sendMenuCommand("open-scan-cleanup"),
         },
         {
@@ -248,6 +304,32 @@ function buildAppMenu(): void {
           label: "Manage Signatures & Stamps…",
           click: () => sendMenuCommand("open-stamps"),
         },
+      ],
+    },
+    {
+      label: "Window",
+      submenu: [
+        {
+          label: "Next Tab",
+          accelerator: "Ctrl+Tab",
+          click: () => sendMenuCommand("next-tab"),
+        },
+        {
+          label: "Previous Tab",
+          accelerator: "Ctrl+Shift+Tab",
+          click: () => sendMenuCommand("prev-tab"),
+        },
+        { type: "separator" },
+        {
+          label: "New Window",
+          click: () => {
+            createWindow();
+          },
+        },
+        { type: "separator" },
+        { role: "minimize" },
+        { role: "zoom" },
+        ...(isMac ? [{ type: "separator" as const }, { role: "front" as const }] : []),
       ],
     },
     {
@@ -270,13 +352,22 @@ function buildAppMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-function createWindow(): void {
-  rendererReady = false;
-  mainWindow = new BrowserWindow({
+function createWindow(initialFile?: OpenFileResult): BrowserWindow {
+  const focused = BrowserWindow.getFocusedWindow();
+  let x: number | undefined;
+  let y: number | undefined;
+  if (focused && !focused.isDestroyed()) {
+    const [fx, fy] = focused.getPosition();
+    x = fx + 28;
+    y = fy + 28;
+  }
+
+  const win = new BrowserWindow({
     width: 1280,
     height: 860,
     minWidth: 920,
     minHeight: 640,
+    ...(x !== undefined && y !== undefined ? { x, y } : {}),
     title: "Egan PDF",
     backgroundColor: "#020617",
     webPreferences: {
@@ -287,23 +378,41 @@ function createWindow(): void {
     },
   });
 
+  const entry: WindowEntry = {
+    win,
+    ready: false,
+    pendingItems: initialFile ? [{ kind: "file", file: initialFile }] : [],
+  };
+  const winId = win.id;
+  windows.set(winId, entry);
+  lastFocusedWindowId = winId;
+
   if (isDev) {
-    mainWindow.loadURL(DEV_URL);
+    win.loadURL(DEV_URL);
   } else {
-    mainWindow.loadFile(path.join(__dirname, "..", "dist", "index.html"));
+    win.loadFile(path.join(__dirname, "..", "dist", "index.html"));
   }
 
-  mainWindow.on("closed", () => {
-    mainWindow = null;
-    rendererReady = false;
+  win.on("focus", () => {
+    lastFocusedWindowId = winId;
   });
+
+  win.on("closed", () => {
+    windows.delete(winId);
+    if (lastFocusedWindowId === winId) {
+      const remaining = Array.from(windows.keys());
+      lastFocusedWindowId = remaining.length > 0 ? remaining[remaining.length - 1] : null;
+    }
+  });
+
+  return win;
 }
 
-// Capture macOS double-click PDF launches even before ready
+// Capture macOS double-click file launches even before ready
 app.on("open-file", (event, filePath) => {
   event.preventDefault();
-  if (filePath.toLowerCase().endsWith(".pdf")) {
-    dispatchExternalFile(filePath);
+  if (classifyFileExtension(filePath) !== "unsupported") {
+    void dispatchExternalFile(filePath);
   }
 });
 
@@ -312,13 +421,14 @@ if (!gotLock) {
   app.quit();
 } else {
   app.on("second-instance", (_event, argv) => {
-    const pdfs = extractPdfPathsFromArgv(argv);
-    for (const pdfPath of pdfs) {
-      dispatchExternalFile(pdfPath);
+    const files = extractSupportedPathsFromArgv(argv);
+    for (const filePath of files) {
+      void dispatchExternalFile(filePath);
     }
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
+    const target = getTargetWindowEntry();
+    if (target && !target.win.isDestroyed()) {
+      if (target.win.isMinimized()) target.win.restore();
+      target.win.focus();
     }
   });
 
@@ -328,14 +438,14 @@ if (!gotLock) {
       encompassClient.setCredentials(storedCreds);
     }
 
-    for (const pdfPath of extractPdfPathsFromArgv(process.argv)) {
-      pendingFilePaths.push(pdfPath);
+    for (const filePath of extractSupportedPathsFromArgv(process.argv)) {
+      startupPendingPaths.push(filePath);
     }
 
     buildAppMenu();
     registerIpcHandlers();
     createWindow();
-    initAutoUpdater(() => mainWindow);
+    initAutoUpdater(() => BrowserWindow.getAllWindows());
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) {
@@ -356,89 +466,109 @@ function getStampsFilePath(): string {
 }
 
 function registerIpcHandlers(): void {
-  ipcMain.on("app:renderer-ready", () => {
-    rendererReady = true;
-    flushPendingFiles();
+  ipcMain.on("app:renderer-ready", (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win) return;
+    const entry = windows.get(win.id);
+    if (!entry) return;
+    entry.ready = true;
+    void flushWindowPending(entry);
   });
 
-  ipcMain.handle("file:open-dialog", async (_event, multi: boolean) => {
-    const res = await dialog.showOpenDialog({
-      title: "Open PDF",
-      properties: multi ? ["openFile", "multiSelections"] : ["openFile"],
-      filters: [{ name: "PDF Documents", extensions: ["pdf"] }],
-    });
-    if (res.canceled || res.filePaths.length === 0) return [];
-    const results: OpenFileResult[] = [];
-    for (const fp of res.filePaths) {
-      const f = readOpenFile(fp);
-      if (f) results.push(f);
-    }
-    return results;
+  ipcMain.handle("window:open-new", (_event, initialFile?: OpenFileResult) => {
+    createWindow(initialFile);
   });
 
-  ipcMain.handle("file:open-page-source-dialog", async (_event, multi: boolean) => {
-    const res = await dialog.showOpenDialog({
-      title: "Select PDF or Scanned Image",
+  ipcMain.on("window:close-current", (event) => {
+    BrowserWindow.fromWebContents(event.sender)?.close();
+  });
+
+  const supportedFilters: Electron.FileFilter[] = [
+    { name: "All Supported Documents & Photos", extensions: [...SUPPORTED_EXTENSIONS] },
+    { name: "PDF Documents", extensions: ["pdf"] },
+    { name: "Word & Text Documents", extensions: ["docx", "doc", "rtf", "txt"] },
+    {
+      name: "Photos & Scans",
+      extensions: ["heic", "heif", "jpg", "jpeg", "png", "webp", "tif", "tiff", "bmp", "gif"],
+    },
+  ];
+
+  ipcMain.handle("file:open-dialog", async (event, multi: boolean) => {
+    const parentWin = BrowserWindow.fromWebContents(event.sender);
+    const options: Electron.OpenDialogOptions = {
+      title: "Open Document or Photo",
       properties: multi ? ["openFile", "multiSelections"] : ["openFile"],
-      filters: [
-        { name: "PDF & Images", extensions: ["pdf", "png", "jpg", "jpeg", "webp"] },
-        { name: "PDF Documents", extensions: ["pdf"] },
-        { name: "Images", extensions: ["png", "jpg", "jpeg", "webp"] },
-      ],
-    });
+      filters: supportedFilters,
+    };
+    const res = parentWin
+      ? await dialog.showOpenDialog(parentWin, options)
+      : await dialog.showOpenDialog(options);
     if (res.canceled || res.filePaths.length === 0) return [];
     const results: PageSourceFileResult[] = [];
     for (const fp of res.filePaths) {
-      const meta = detectMimeAndKind(fp);
-      if (!meta) continue;
-      try {
-        const buf = fs.readFileSync(fp);
-        results.push({
-          name: path.basename(fp),
-          path: fp,
-          kind: meta.kind,
-          mimeType: meta.mimeType,
-          bytes: new Uint8Array(buf),
-        });
-      } catch {
-        // skip unreadable file
-      }
+      const converted = await readAndConvertPath(fp);
+      if (converted) results.push(converted);
     }
     return results;
   });
 
+  ipcMain.handle("file:open-page-source-dialog", async (event, multi: boolean) => {
+    const parentWin = BrowserWindow.fromWebContents(event.sender);
+    const options: Electron.OpenDialogOptions = {
+      title: "Select PDF, Word Doc, or Photo",
+      properties: multi ? ["openFile", "multiSelections"] : ["openFile"],
+      filters: supportedFilters,
+    };
+    const res = parentWin
+      ? await dialog.showOpenDialog(parentWin, options)
+      : await dialog.showOpenDialog(options);
+    if (res.canceled || res.filePaths.length === 0) return [];
+    const results: PageSourceFileResult[] = [];
+    for (const fp of res.filePaths) {
+      const converted = await readAndConvertPath(fp);
+      if (converted) results.push(converted);
+    }
+    return results;
+  });
+
+  ipcMain.handle(
+    "file:convert-bytes",
+    async (_event, payload: { name: string; bytes: Uint8Array }) => {
+      try {
+        const file = await convertFileToSource({
+          name: payload.name,
+          bytes: payload.bytes,
+        });
+        return { ok: true, file };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    }
+  );
+
   ipcMain.handle("file:read-path", async (_event, filePath: string): Promise<PageSourceFileResult | null> => {
     if (!filePath || !fs.existsSync(filePath)) return null;
-    const meta = detectMimeAndKind(filePath);
-    if (!meta) return null;
-    try {
-      const buf = fs.readFileSync(filePath);
-      return {
-        name: path.basename(filePath),
-        path: filePath,
-        kind: meta.kind,
-        mimeType: meta.mimeType,
-        bytes: new Uint8Array(buf),
-      };
-    } catch {
-      return null;
-    }
+    return await readAndConvertPath(filePath);
   });
 
   ipcMain.handle(
     "file:save",
     async (
-      _event,
+      event,
       payload: { filePath: string | null; bytes: Uint8Array; suggestedName?: string }
     ) => {
       try {
         let targetPath = payload.filePath;
         if (!targetPath) {
-          const dlg = await dialog.showSaveDialog({
+          const parentWin = BrowserWindow.fromWebContents(event.sender);
+          const options: Electron.SaveDialogOptions = {
             title: "Save PDF",
             defaultPath: payload.suggestedName || "document.pdf",
             filters: [{ name: "PDF Documents", extensions: ["pdf"] }],
-          });
+          };
+          const dlg = parentWin
+            ? await dialog.showSaveDialog(parentWin, options)
+            : await dialog.showSaveDialog(options);
           if (dlg.canceled || !dlg.filePath) return { ok: false, canceled: true };
           targetPath = dlg.filePath;
         }
@@ -452,13 +582,17 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle(
     "file:save-as",
-    async (_event, payload: { bytes: Uint8Array; suggestedName?: string }) => {
+    async (event, payload: { bytes: Uint8Array; suggestedName?: string }) => {
       try {
-        const dlg = await dialog.showSaveDialog({
+        const parentWin = BrowserWindow.fromWebContents(event.sender);
+        const options: Electron.SaveDialogOptions = {
           title: "Save PDF As",
           defaultPath: payload.suggestedName || "document.pdf",
           filters: [{ name: "PDF Documents", extensions: ["pdf"] }],
-        });
+        };
+        const dlg = parentWin
+          ? await dialog.showSaveDialog(parentWin, options)
+          : await dialog.showSaveDialog(options);
         if (dlg.canceled || !dlg.filePath) return { ok: false, canceled: true };
         fs.writeFileSync(dlg.filePath, Buffer.from(payload.bytes));
         return { ok: true, path: dlg.filePath, name: path.basename(dlg.filePath) };
@@ -470,12 +604,16 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle(
     "file:save-multiple",
-    async (_event, files: Array<{ name: string; bytes: Uint8Array }>) => {
+    async (event, files: Array<{ name: string; bytes: Uint8Array }>) => {
       try {
-        const dlg = await dialog.showOpenDialog({
+        const parentWin = BrowserWindow.fromWebContents(event.sender);
+        const options: Electron.OpenDialogOptions = {
           title: "Choose Output Folder for Split PDFs",
           properties: ["openDirectory", "createDirectory"],
-        });
+        };
+        const dlg = parentWin
+          ? await dialog.showOpenDialog(parentWin, options)
+          : await dialog.showOpenDialog(options);
         if (dlg.canceled || dlg.filePaths.length === 0) {
           return { ok: false, canceled: true };
         }
