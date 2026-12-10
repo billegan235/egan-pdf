@@ -108,6 +108,91 @@ export interface UpdateStatus {
   message?: string;
 }
 
+export interface AiSettings {
+  searchFolders: string[];
+  enableWebSearch: boolean;
+  voiceName: string;
+}
+
+export interface AiStatus {
+  configured: boolean;
+  settings: AiSettings;
+  model: string;
+  liveModel: string;
+}
+
+export type AiAuditIssueType =
+  | "missing_signature"
+  | "missing_initial"
+  | "missing_date"
+  | "incomplete_field";
+
+export interface AiAuditFinding {
+  pageNumber: number;
+  issueType: AiAuditIssueType;
+  party: string;
+  detail: string;
+  confidence: "high" | "medium" | "low";
+}
+
+export interface AiAuditResult {
+  ok: boolean;
+  documentName: string;
+  totalPagesAudited: number;
+  clean: boolean;
+  summary: string;
+  findings: AiAuditFinding[];
+  error?: string;
+}
+
+export interface AiLocalFileMatch {
+  path: string;
+  name: string;
+  folder: string;
+  sizeBytes: number;
+  modifiedAt: number;
+  reason: string;
+}
+
+export interface AiActionCall {
+  id: string;
+  name: string;
+  args: Record<string, unknown>;
+}
+
+export interface AiDocumentContext {
+  hasDocument: boolean;
+  documentName: string;
+  totalPages: number;
+  currentPage: number;
+  selectedPages: number[];
+  activeLoanLabel?: string;
+  openTabNames: string[];
+}
+
+export interface AiCommandMessage {
+  role: "user" | "assistant";
+  text: string;
+}
+
+export interface AiCommandResponse {
+  ok: boolean;
+  replyText: string;
+  actions: AiActionCall[];
+  localFiles?: AiLocalFileMatch[];
+  error?: string;
+}
+
+export type AiLiveEvent =
+  | { type: "status"; status: "connecting" | "connected" | "closed" | "error"; message?: string }
+  | { type: "audio"; data: string }
+  | { type: "input_transcript"; text: string }
+  | { type: "output_transcript"; text: string }
+  | { type: "interrupted" }
+  | { type: "turn_complete" }
+  | { type: "tool_call"; calls: AiActionCall[]; localFiles?: AiLocalFileMatch[] }
+  | { type: "error"; message: string };
+
 export interface ClearPdfBridge {
   signalRendererReady: () => void;
   openNewWindow: (initialFile?: OpenFileResult) => Promise<void>;
@@ -172,5 +257,44 @@ export interface ClearPdfBridge {
     installUpdate: () => Promise<void>;
     openReleasesPage: () => Promise<void>;
     onStatus: (cb: (status: UpdateStatus) => void) => () => void;
+  };
+  ai: {
+    getStatus: () => Promise<AiStatus>;
+    saveSettings: (payload: {
+      apiKey?: string;
+      settings: AiSettings;
+    }) => Promise<{ ok: boolean; status?: AiStatus; error?: string }>;
+    clearApiKey: () => Promise<{ ok: boolean; status: AiStatus }>;
+    pickSearchFolder: () => Promise<string | null>;
+    testConnection: (candidateApiKey?: string) => Promise<{
+      ok: boolean;
+      model?: string;
+      error?: string;
+    }>;
+    runSignatureAudit: (payload: {
+      bytes: Uint8Array;
+      documentName: string;
+      totalPages: number;
+      thorough?: boolean;
+    }) => Promise<AiAuditResult>;
+    runCommand: (payload: {
+      prompt: string;
+      history: AiCommandMessage[];
+      docContext: AiDocumentContext;
+      pdfBytes?: Uint8Array;
+    }) => Promise<AiCommandResponse>;
+    searchLocalFiles: (query: string) => Promise<{
+      ok: boolean;
+      matches: AiLocalFileMatch[];
+      error?: string;
+    }>;
+    liveStart: (docContext: AiDocumentContext) => Promise<{ ok: boolean; error?: string }>;
+    liveSendAudio: (base64Pcm16k: string) => void;
+    liveSendText: (text: string) => void;
+    liveSendToolResults: (
+      results: Array<{ id: string; name: string; response: Record<string, unknown> }>
+    ) => void;
+    liveStop: () => Promise<void>;
+    onLiveEvent: (cb: (event: AiLiveEvent) => void) => () => void;
   };
 }

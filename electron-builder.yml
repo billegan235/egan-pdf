@@ -24,6 +24,7 @@ mac:
   category: public.app-category.productivity
   identity: null
   extendInfo:
+    NSMicrophoneUsageDescription: Egan PDF uses your microphone only when you click the Mic button to talk to Smart AI Mode.
     CFBundleDocumentTypes:
       - CFBundleTypeName: PDF Document
         CFBundleTypeRole: Editor

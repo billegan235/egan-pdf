@@ -7,6 +7,7 @@ import {
   Layers,
   LayoutGrid,
   Mail,
+  Mic,
   Minimize2,
   PanelLeft,
   PenTool,
@@ -14,6 +15,7 @@ import {
   Save,
   Sparkles,
   Undo2,
+  Wand2,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -58,6 +60,11 @@ interface TopBarProps {
   onToggleEncompass: () => void;
   onOpenSaveEncompass: () => void;
   onEmail: () => void;
+  aiConfigured: boolean;
+  showAiBar: boolean;
+  liveVoiceActive: boolean;
+  onToggleAiBar: () => void;
+  onToggleLiveVoice: () => void;
   onNewWindow?: () => void;
 }
 
@@ -98,6 +105,11 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleEncompass,
   onOpenSaveEncompass,
   onEmail,
+  aiConfigured,
+  showAiBar,
+  liveVoiceActive,
+  onToggleAiBar,
+  onToggleLiveVoice,
   onNewWindow: _onNewWindow,
 }) => {
   const [pageInput, setPageInput] = useState(String(currentPage));
@@ -126,6 +138,7 @@ export const TopBar: React.FC<TopBarProps> = ({
     window.addEventListener("mousedown", onMouseDown);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("resize", onResize);
+
     return () => {
       window.removeEventListener("mousedown", onMouseDown);
       window.removeEventListener("keydown", onKeyDown);
@@ -155,6 +168,35 @@ export const TopBar: React.FC<TopBarProps> = ({
       setPageInput(String(currentPage));
     }
   };
+
+  const renderAiPill = () => (
+    <div className="h-8 flex items-center rounded-md bg-slate-800/90 border border-slate-700/70 overflow-hidden divide-x divide-slate-700/70 shrink-0">
+      <button
+        onClick={onToggleAiBar}
+        title="Open Smart AI Command Bar (⌘K)"
+        className={`h-full px-2.5 flex items-center gap-1.5 text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
+          showAiBar
+            ? "bg-sky-600 text-white"
+            : "hover:bg-slate-700/90 text-slate-200"
+        }`}
+      >
+        <Wand2 className={`w-3.5 h-3.5 shrink-0 ${aiConfigured ? "text-sky-300" : "text-slate-400"}`} />
+        <span>AI</span>
+      </button>
+      <button
+        onClick={onToggleLiveVoice}
+        title={liveVoiceActive ? "Stop Live Gemini Voice" : "Talk with Live Gemini Voice"}
+        aria-label="Live Voice Mic"
+        className={`h-full px-2 flex items-center justify-center transition cursor-pointer ${
+          liveVoiceActive
+            ? "bg-rose-600 text-white animate-pulse"
+            : "hover:bg-slate-700/90 text-slate-300 hover:text-white"
+        }`}
+      >
+        <Mic className="w-3.5 h-3.5 shrink-0" />
+      </button>
+    </div>
+  );
 
   return (
     <>
@@ -412,9 +454,11 @@ export const TopBar: React.FC<TopBarProps> = ({
             <Mail className="w-3.5 h-3.5 text-sky-400 shrink-0" />
             <span>Email</span>
           </button>
+
+          {renderAiPill()}
         </div>
       ) : (
-        <div className="w-24 shrink-0" />
+        <div className="flex items-center shrink-0">{renderAiPill()}</div>
       )}
     </header>
 

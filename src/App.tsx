@@ -1,5 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
+  AiActionCall,
+  AiAuditResult,
+  AiCommandMessage,
+  AiDocumentContext,
+  AiStatus,
   EncompassLoanSummary,
   OpenFileResult,
   PageSourceFileResult,
@@ -7,17 +12,22 @@ import type {
   SavedStamp,
   UpdateStatus,
 } from "../electron/types";
+import { shouldAttachDocumentBytes } from "../electron/aiTools";
+import { AiCommandBar, type AiBarFeedEntry } from "./components/AiCommandBar";
+import { AiSettingsModal } from "./components/AiSettingsModal";
 import { ContinuousViewer } from "./components/ContinuousViewer";
 import { EncompassDrawer } from "./components/EncompassDrawer";
 import { PageGridView } from "./components/PageGridView";
 import { SaveToEfolderModal } from "./components/SaveToEfolderModal";
 import { ScanCleanupModal } from "./components/ScanCleanupModal";
 import { SideBySideModal } from "./components/SideBySideModal";
+import { SignatureAuditPanel } from "./components/SignatureAuditPanel";
 import { StampModal } from "./components/StampModal";
 import { TabBar } from "./components/TabBar";
 import { ThumbnailRail } from "./components/ThumbnailRail";
 import { TopBar } from "./components/TopBar";
 import { CompressModal } from "./components/CompressModal";
+import { LiveAudioEngine } from "./lib/liveAudioEngine";
 import {
   cloneTabPagesForInsert,
   closeTabAt,
@@ -130,6 +140,29 @@ export function App() {
   // Auto-updater banner state
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null);
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null);
+
+  // Smart AI Mode state
+  const [aiStatus, setAiStatus] = useState<AiStatus>({
+    configured: false,
+    settings: { searchFolders: [], enableWebSearch: false, voiceName: "Aoede" },
+    model: "gemini-4-hydrogen",
+    liveModel: "gemini-3.8-live",
+  });
+  const [showAiBar, setShowAiBar] = useState(false);
+  const [showAiSettingsModal, setShowAiSettingsModal] = useState(false);
+  const [aiRunning, setAiRunning] = useState(false);
+  const [aiEntries, setAiEntries] = useState<AiBarFeedEntry[]>([]);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditResult, setAuditResult] = useState<{
+    tabId: string;
+    data: AiAuditResult;
+  } | null>(null);
+  const [liveStatus, setLiveStatus] = useState<"idle" | "connecting" | "connected" | "error">("idle");
+  const [liveInputCaption, setLiveInputCaption] = useState("");
+  const [liveOutputCaption, setLiveOutputCaption] = useState("");
+  const liveAudioRef = useRef<LiveAudioEngine | null>(null);
+  const liveStatusRef = useRef(liveStatus);
+  liveStatusRef.current = liveStatus;
 
   // Toast feedback
   const [toast, setToast] = useState<{ text: string; isError?: boolean } | null>(null);
@@ -261,6 +294,7 @@ export function App() {
     setActiveTabId(res.activeTabId);
     setPendingDropAssets(null);
     setPendingDropTab(null);
+    setAuditResult((prev) => (prev && prev.tabId === tabId ? null : prev));
     lastClickedIndexRef.current = null;
     if (res.activeTabId) {
       const nextActive = res.tabs.find((t) => t.id === res.activeTabId);
@@ -395,15 +429,17 @@ export function App() {
     (async () => {
       if (!window.clearPdf) return;
       try {
-        const [loadedStamps, encStatus, loadedRecents] = await Promise.all([
+        const [loadedStamps, encStatus, loadedRecents, loadedAiStatus] = await Promise.all([
           window.clearPdf.loadStamps(),
           window.clearPdf.encompass.getStatus(),
           window.clearPdf.recents?.list ? window.clearPdf.recents.list() : Promise.resolve([]),
+          window.clearPdf.ai?.getStatus ? window.clearPdf.ai.getStatus() : Promise.resolve(null),
         ]);
         setStamps(loadedStamps);
         if (loadedStamps.length > 0) setActiveStampId(loadedStamps[0].id);
         setEncompassConnected(encStatus.configured);
         setRecentFiles(loadedRecents);
+        if (loadedAiStatus) setAiStatus(loadedAiStatus);
       } catch {
         // Still allow PDFs to open even if local settings failed to load
       } finally {
@@ -466,6 +502,462 @@ export function App() {
     },
     [buildCurrentPdfBytes, sources, pages]
   );
+
+  const buildAiDocumentContext = useCallback((): AiDocumentContext => {
+    const tab = activeTabIdRef.current
+      ? tabsRef.current.find((t) => t.id === activeTabIdRef.current)
+      : null;
+    if (!tab) {
+      return {
+        hasDocument: false,
+        documentName: "",
+        totalPages: 0,
+        currentPage: 1,
+        selectedPages: [],
+        openTabNames: tabsRef.current.map((t) => t.documentName),
+      };
+    }
+    const selectedPages = tab.pages
+      .map((p, idx) => (tab.selectedPageIds.has(p.id) ? idx + 1 : -1))
+      .filter((n) => n > 0);
+    return {
+      hasDocument: tab.pages.length > 0,
+      documentName: tab.documentName,
+      totalPages: tab.pages.length,
+      currentPage: tab.currentPage,
+      selectedPages,
+      activeLoanLabel: tab.activeLoan
+        ? `${tab.activeLoan.borrowerName} #${tab.activeLoan.loanNumber}`
+        : undefined,
+      openTabNames: tabsRef.current.map((t) => t.documentName),
+    };
+  }, []);
+
+  const runSignatureAuditFlow = useCallback(
+    async (thorough = false): Promise<{ ok: boolean; summary: string }> => {
+      if (!window.clearPdf?.ai) {
+        return { ok: false, summary: "Smart AI bridge is unavailable." };
+      }
+      if (!aiStatus.configured) {
+        setShowAiSettingsModal(true);
+        return { ok: false, summary: "Add your Gemini API key in AI Settings first." };
+      }
+      const tab = activeTabIdRef.current
+        ? tabsRef.current.find((t) => t.id === activeTabIdRef.current)
+        : null;
+      if (!tab || tab.pages.length === 0) {
+        return { ok: false, summary: "Open a PDF first before auditing signatures." };
+      }
+
+      setAuditLoading(true);
+      try {
+        const bytes = await buildPdfBytes(tab.sources, tab.pages, {
+          flatten: false,
+          rasterizeRedactedPage: (p) => rasterizePageForRedactionOrExport(tab.sources, p, 2.0),
+        });
+        const res = await window.clearPdf.ai.runSignatureAudit({
+          bytes,
+          documentName: tab.documentName,
+          totalPages: tab.pages.length,
+          thorough,
+        });
+        setAuditResult({ tabId: tab.id, data: res });
+        if (!res.ok) {
+          notify(res.error || res.summary, true);
+        }
+        return { ok: res.ok, summary: res.summary };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Signature audit failed.";
+        notify(msg, true);
+        return { ok: false, summary: msg };
+      } finally {
+        setAuditLoading(false);
+      }
+    },
+    [aiStatus.configured, notify]
+  );
+
+  const executeAiAction = useCallback(
+    async (action: AiActionCall): Promise<{ ok: boolean; summary: string }> => {
+      const tab = activeTabIdRef.current
+        ? tabsRef.current.find((t) => t.id === activeTabIdRef.current)
+        : null;
+
+      const pickPageIdsFromNums = (rawNums: unknown): { ids: Set<string>; validNums: number[] } => {
+        if (!tab || !Array.isArray(rawNums)) return { ids: new Set(), validNums: [] };
+        const ids = new Set<string>();
+        const validNums: number[] = [];
+        for (const item of rawNums) {
+          const n = Math.round(Number(item));
+          if (Number.isFinite(n) && n >= 1 && n <= tab.pages.length) {
+            ids.add(tab.pages[n - 1].id);
+            validNums.push(n);
+          }
+        }
+        return { ids, validNums };
+      };
+
+      switch (action.name) {
+        case "jump_to_page": {
+          if (!tab || tab.pages.length === 0) return { ok: false, summary: "No PDF is open." };
+          const pageNum = Math.max(1, Math.min(tab.pages.length, Math.round(Number(action.args.pageNumber) || 1)));
+          setShowPageGrid(false);
+          updateTabById(tab.id, (cur) => ({ ...cur, currentPage: pageNum }));
+          setScrollToPageSignal({ pageNumber: pageNum, seq: Date.now() });
+          return { ok: true, summary: `Jumped to Page ${pageNum}` };
+        }
+        case "move_pages": {
+          if (!tab || tab.pages.length === 0) return { ok: false, summary: "No PDF is open." };
+          const { ids, validNums } = pickPageIdsFromNums(action.args.pageNumbers);
+          if (ids.size === 0) return { ok: false, summary: "No valid page numbers specified." };
+          const targetPos = Math.max(
+            1,
+            Math.min(tab.pages.length, Math.round(Number(action.args.targetPosition) || 1))
+          );
+          const nextPages = movePagesToPosition(tab.pages, ids, targetPos);
+          const firstMovedIdx = nextPages.findIndex((p) => ids.has(p.id));
+          const newPos = firstMovedIdx >= 0 ? firstMovedIdx + 1 : targetPos;
+          updateTabById(tab.id, (cur) => ({
+            ...cur,
+            undoStack: [...cur.undoStack.slice(-39), { pages: cur.pages, cutAfterIndices: cur.cutAfterIndices }],
+            redoStack: [],
+            pages: nextPages,
+            currentPage: newPos,
+            isDirty: true,
+          }));
+          setScrollToPageSignal({ pageNumber: newPos, seq: Date.now() });
+          return {
+            ok: true,
+            summary: `Moved Page ${validNums.join(", ")} → Page ${newPos} (⌘Z to undo)`,
+          };
+        }
+        case "delete_pages": {
+          if (!tab || tab.pages.length === 0) return { ok: false, summary: "No PDF is open." };
+          const { ids, validNums } = pickPageIdsFromNums(action.args.pageNumbers);
+          if (ids.size === 0) return { ok: false, summary: "No valid page numbers specified." };
+          if (ids.size >= tab.pages.length) {
+            return { ok: false, summary: "Cannot delete every page in the document." };
+          }
+          const nextPages = deletePagesByIds(tab.pages, ids);
+          const nextCuts = tab.cutAfterIndices.filter((i) => i < nextPages.length - 1);
+          updateTabById(tab.id, (cur) => ({
+            ...cur,
+            undoStack: [...cur.undoStack.slice(-39), { pages: cur.pages, cutAfterIndices: cur.cutAfterIndices }],
+            redoStack: [],
+            pages: nextPages,
+            cutAfterIndices: nextCuts,
+            selectedPageIds: new Set(),
+            currentPage: Math.min(cur.currentPage, nextPages.length),
+            isDirty: true,
+          }));
+          return {
+            ok: true,
+            summary: `Removed Page ${validNums.join(", ")} (⌘Z to undo)`,
+          };
+        }
+        case "rotate_pages": {
+          if (!tab || tab.pages.length === 0) return { ok: false, summary: "No PDF is open." };
+          const { ids, validNums } = pickPageIdsFromNums(action.args.pageNumbers);
+          if (ids.size === 0) return { ok: false, summary: "No valid page numbers specified." };
+          const rawDeg = Number(action.args.degrees);
+          const deg: 90 | 180 | 270 = rawDeg === 180 || rawDeg === 270 ? rawDeg : 90;
+          const nextPages = rotatePagesByIds(tab.pages, ids, deg);
+          updateTabById(tab.id, (cur) => ({
+            ...cur,
+            undoStack: [...cur.undoStack.slice(-39), { pages: cur.pages, cutAfterIndices: cur.cutAfterIndices }],
+            redoStack: [],
+            pages: nextPages,
+            isDirty: true,
+          }));
+          return {
+            ok: true,
+            summary: `Rotated Page ${validNums.join(", ")} by ${deg}° (⌘Z to undo)`,
+          };
+        }
+        case "open_page_grid": {
+          if (!tab || tab.pages.length === 0) return { ok: false, summary: "No PDF is open." };
+          const openGrid = Boolean(action.args.open ?? true);
+          setShowPageGrid(openGrid);
+          return { ok: true, summary: openGrid ? "Opened Page Grid view" : "Returned to Reader view" };
+        }
+        case "run_signature_audit": {
+          const thorough = Boolean(action.args.thorough);
+          const auditOutcome = await runSignatureAuditFlow(thorough);
+          return { ok: auditOutcome.ok, summary: auditOutcome.summary };
+        }
+        case "open_scan_cleanup": {
+          if (!tab || tab.pages.length === 0) return { ok: false, summary: "No PDF is open." };
+          setShowScanCleanupModal(true);
+          return { ok: true, summary: "Opened Scan Clean Up" };
+        }
+        case "open_compress_modal": {
+          if (!tab || tab.pages.length === 0) return { ok: false, summary: "No PDF is open." };
+          setShowCompressModal(true);
+          return { ok: true, summary: "Opened Compress PDF" };
+        }
+        case "open_encompass_save": {
+          if (!tab || tab.pages.length === 0) return { ok: false, summary: "No PDF is open." };
+          setPendingCompressedUploadBytes(null);
+          setShowSaveToEfolderModal(true);
+          return { ok: true, summary: "Opened Save to Encompass eFolder" };
+        }
+        case "open_encompass_browse": {
+          setEncompassTab("browse");
+          setPendingCompressedUploadBytes(null);
+          setShowEncompass(true);
+          return { ok: true, summary: "Opened Encompass eFolder Drawer" };
+        }
+        case "open_local_file": {
+          const filePath = String(action.args.filePath || "").trim();
+          if (!filePath || !window.clearPdf?.readFilePath) {
+            return { ok: false, summary: "Invalid local file path." };
+          }
+          const loaded = await window.clearPdf.readFilePath(filePath);
+          if (!loaded) {
+            return { ok: false, summary: `Could not open ${filePath}` };
+          }
+          await openSourceAsTab(loaded, null);
+          return { ok: true, summary: `Opened ${loaded.name} in new tab` };
+        }
+        default:
+          return { ok: false, summary: `Unknown action: ${action.name}` };
+      }
+    },
+    [updateTabById, runSignatureAuditFlow, openSourceAsTab]
+  );
+
+  const handleAiPromptSubmit = useCallback(
+    async (prompt: string) => {
+      if (!window.clearPdf?.ai) return;
+      if (!aiStatus.configured) {
+        setShowAiSettingsModal(true);
+        notify("Paste your Gemini API key in AI Settings first.", true);
+        return;
+      }
+
+      const userEntryId = nextId("ai");
+      setAiEntries((prev) => [...prev, { id: userEntryId, role: "user", text: prompt }]);
+      setAiRunning(true);
+
+      try {
+        const docContext = buildAiDocumentContext();
+        let pdfBytes: Uint8Array | undefined;
+        const tab = activeTabIdRef.current
+          ? tabsRef.current.find((t) => t.id === activeTabIdRef.current)
+          : null;
+        if (tab && tab.pages.length > 0 && shouldAttachDocumentBytes(prompt, docContext)) {
+          pdfBytes = await buildPdfBytes(tab.sources, tab.pages, {
+            flatten: false,
+            rasterizeRedactedPage: (p) => rasterizePageForRedactionOrExport(tab.sources, p, 2.0),
+          });
+        }
+
+        const history: AiCommandMessage[] = aiEntries.slice(-8).map((e) => ({
+          role: e.role,
+          text: e.text,
+        }));
+
+        const res = await window.clearPdf.ai.runCommand({
+          prompt,
+          history,
+          docContext,
+          pdfBytes,
+        });
+
+        if (!res.ok) {
+          setAiEntries((prev) => [
+            ...prev,
+            {
+              id: nextId("ai"),
+              role: "assistant",
+              text: res.error || "Could not complete request.",
+              isError: true,
+            },
+          ]);
+          return;
+        }
+
+        const badges: string[] = [];
+        for (const action of res.actions) {
+          const outcome = await executeAiAction(action);
+          badges.push(outcome.summary);
+        }
+
+        const replyText =
+          res.replyText ||
+          (badges.length > 0 ? "Done." : "Ready for your next command.");
+
+        setAiEntries((prev) => [
+          ...prev,
+          {
+            id: nextId("ai"),
+            role: "assistant",
+            text: replyText,
+            actionBadges: badges.length > 0 ? badges : undefined,
+            localFiles: res.localFiles,
+          },
+        ]);
+      } catch (err) {
+        setAiEntries((prev) => [
+          ...prev,
+          {
+            id: nextId("ai"),
+            role: "assistant",
+            text: err instanceof Error ? err.message : "AI command failed.",
+            isError: true,
+          },
+        ]);
+      } finally {
+        setAiRunning(false);
+      }
+    },
+    [aiStatus.configured, aiEntries, buildAiDocumentContext, executeAiAction, notify]
+  );
+
+  const stopLiveVoice = useCallback(async () => {
+    liveAudioRef.current?.stop();
+    liveAudioRef.current = null;
+    setLiveStatus("idle");
+    setLiveInputCaption("");
+    setLiveOutputCaption("");
+    if (window.clearPdf?.ai) {
+      await window.clearPdf.ai.liveStop().catch(() => {});
+    }
+  }, []);
+
+  const handleToggleLiveVoice = useCallback(async () => {
+    if (!window.clearPdf?.ai) return;
+    if (liveStatusRef.current === "connecting" || liveStatusRef.current === "connected") {
+      await stopLiveVoice();
+      return;
+    }
+    if (!aiStatus.configured) {
+      setShowAiBar(true);
+      setShowAiSettingsModal(true);
+      notify("Paste your Gemini API key in AI Settings to use Live Voice.", true);
+      return;
+    }
+
+    setShowAiBar(true);
+    setLiveStatus("connecting");
+    setLiveInputCaption("");
+    setLiveOutputCaption("");
+
+    try {
+      const engine = new LiveAudioEngine();
+      liveAudioRef.current = engine;
+      const docContext = buildAiDocumentContext();
+      const startRes = await window.clearPdf.ai.liveStart(docContext);
+      if (!startRes.ok) {
+        await stopLiveVoice();
+        setLiveStatus("error");
+        notify(startRes.error || "Could not start Gemini Live Voice.", true);
+        return;
+      }
+
+      await engine.startMic((pcmChunkBase64) => {
+        window.clearPdf?.ai?.liveSendAudio(pcmChunkBase64);
+      });
+      setLiveStatus("connected");
+    } catch (err) {
+      await stopLiveVoice();
+      notify(
+        err instanceof Error ? `Mic unavailable: ${err.message}` : "Could not access microphone.",
+        true
+      );
+    }
+  }, [aiStatus.configured, buildAiDocumentContext, notify, stopLiveVoice]);
+
+  // Listen for Gemini Live events from main process
+  useEffect(() => {
+    if (!window.clearPdf?.ai?.onLiveEvent) return;
+    return window.clearPdf.ai.onLiveEvent((evt) => {
+      switch (evt.type) {
+        case "status":
+          if (evt.status === "connecting") setLiveStatus("connecting");
+          else if (evt.status === "connected") setLiveStatus("connected");
+          else if (evt.status === "closed") {
+            liveAudioRef.current?.stop();
+            liveAudioRef.current = null;
+            setLiveStatus("idle");
+          } else if (evt.status === "error") {
+            liveAudioRef.current?.stop();
+            liveAudioRef.current = null;
+            setLiveStatus("error");
+            if (evt.message) notify(evt.message, true);
+          }
+          break;
+        case "audio":
+          liveAudioRef.current?.playPcm24k(evt.data);
+          break;
+        case "interrupted":
+          liveAudioRef.current?.clearPlayback();
+          break;
+        case "input_transcript":
+          setLiveInputCaption(evt.text);
+          break;
+        case "output_transcript":
+          setLiveOutputCaption(evt.text);
+          break;
+        case "tool_call": {
+          if (evt.localFiles && evt.localFiles.length > 0) {
+            setAiEntries((prev) => [
+              ...prev,
+              {
+                id: nextId("ai"),
+                role: "assistant",
+                text: `Found ${evt.localFiles!.length} matching local file(s):`,
+                localFiles: evt.localFiles,
+              },
+            ]);
+          }
+          if (evt.calls.length > 0) {
+            void (async () => {
+              const responses: Array<{
+                id: string;
+                name: string;
+                response: Record<string, unknown>;
+              }> = [];
+              const badges: string[] = [];
+              for (const call of evt.calls) {
+                const outcome = await executeAiAction(call);
+                badges.push(outcome.summary);
+                responses.push({
+                  id: call.id,
+                  name: call.name,
+                  response: { ok: outcome.ok, summary: outcome.summary },
+                });
+              }
+              if (badges.length > 0) {
+                setAiEntries((prev) => [
+                  ...prev,
+                  {
+                    id: nextId("ai"),
+                    role: "assistant",
+                    text: "",
+                    actionBadges: badges,
+                  },
+                ]);
+              }
+              window.clearPdf?.ai?.liveSendToolResults(responses);
+            })();
+          }
+          break;
+        }
+        case "error":
+          notify(evt.message, true);
+          break;
+      }
+    });
+  }, [executeAiAction, notify]);
+
+  // Clean up Live mic on window unmount
+  useEffect(() => {
+    return () => {
+      liveAudioRef.current?.stop();
+      void window.clearPdf?.ai?.liveStop().catch(() => {});
+    };
+  }, []);
 
   const handleOpenDialog = useCallback(async () => {
     if (!window.clearPdf) return;
@@ -901,6 +1393,15 @@ export function App() {
         case "open-stamps":
           setShowStampModal(true);
           break;
+        case "open-ai":
+          setShowAiBar((v) => !v);
+          break;
+        case "ai-signature-audit":
+          void runSignatureAuditFlow(false);
+          break;
+        case "ai-settings":
+          setShowAiSettingsModal(true);
+          break;
       }
     });
   }, [
@@ -917,14 +1418,20 @@ export function App() {
     currentPage,
     handleReplacePageAt,
     handleInsertAfter,
+    runSignatureAuditFlow,
   ]);
 
-  // Keyboard shortcuts for switching open tabs cleanly (⌘1..⌘9) and Esc closing Grid View
+  // Keyboard shortcuts for Command Bar (⌘K), switching open tabs (⌘1..⌘9), and Esc closing Grid View
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (e.key === "Escape" && showPageGrid && tag !== "INPUT" && tag !== "TEXTAREA") {
         setShowPageGrid(false);
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setShowAiBar((v) => !v);
         return;
       }
       if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
@@ -1341,6 +1848,11 @@ export function App() {
           setShowSaveToEfolderModal(true);
         }}
         onEmail={handleEmail}
+        aiConfigured={aiStatus.configured}
+        showAiBar={showAiBar}
+        liveVoiceActive={liveStatus === "connecting" || liveStatus === "connected"}
+        onToggleAiBar={() => setShowAiBar((v) => !v)}
+        onToggleLiveVoice={() => void handleToggleLiveVoice()}
       />
 
       <TabBar
@@ -1760,6 +2272,48 @@ export function App() {
             setShowSaveToEfolderModal(false);
             setPendingCompressedUploadBytes(null);
           }}
+        />
+      )}
+
+      {/* Floating Smart AI Command Bar & Signature Audit Checklist */}
+      <AiCommandBar
+        open={showAiBar}
+        configured={aiStatus.configured}
+        hasDocument={pages.length > 0}
+        running={aiRunning}
+        liveStatus={liveStatus}
+        liveInputCaption={liveInputCaption}
+        liveOutputCaption={liveOutputCaption}
+        entries={aiEntries}
+        onSubmitPrompt={(p) => void handleAiPromptSubmit(p)}
+        onQuickAudit={() => void runSignatureAuditFlow(false)}
+        onOpenScanCleanup={() => setShowScanCleanupModal(true)}
+        onOpenCompress={() => setShowCompressModal(true)}
+        onOpenLocalFile={(filePath) => {
+          void executeAiAction({ id: nextId("open"), name: "open_local_file", args: { filePath } });
+        }}
+        onToggleLiveVoice={() => void handleToggleLiveVoice()}
+        onOpenSettings={() => setShowAiSettingsModal(true)}
+        onClose={() => setShowAiBar(false)}
+      />
+
+      <SignatureAuditPanel
+        loading={auditLoading}
+        result={auditResult && auditResult.tabId === activeTabId ? auditResult.data : null}
+        onJumpToPage={(pageNumber) => {
+          setShowPageGrid(false);
+          updateActiveTab((tab) => ({ ...tab, currentPage: pageNumber }));
+          setScrollToPageSignal({ pageNumber, seq: Date.now() });
+        }}
+        onRerunThorough={() => void runSignatureAuditFlow(true)}
+        onClose={() => setAuditResult(null)}
+      />
+
+      {showAiSettingsModal && (
+        <AiSettingsModal
+          status={aiStatus}
+          onStatusUpdated={setAiStatus}
+          onClose={() => setShowAiSettingsModal(false)}
         />
       )}
 

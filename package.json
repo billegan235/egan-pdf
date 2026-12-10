@@ -19,6 +19,7 @@
     "publish:win": "npm run build && npx electron-builder --win --publish always"
   },
   "dependencies": {
+    "@google/genai": "^3.9.0",
     "electron-updater": "^6.8.11",
     "heic-convert": "^2.1.0",
     "lucide-react": "^0.510.0",

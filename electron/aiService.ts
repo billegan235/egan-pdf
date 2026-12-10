@@ -1,0 +1,295 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { loadAiSettings, loadStoredGeminiApiKey } from "./aiStore";
+import {
+  GEMINI_MODEL,
+  SIGNATURE_AUDIT_RESPONSE_SCHEMA,
+  buildAuditPrompt,
+  buildCommandSystemInstruction,
+  buildInteractionsTools,
+  extractInteractionResult,
+  parseSignatureAuditResponse,
+} from "./aiTools";
+import { formatGeminiError, loadGenAiModule } from "./genAiLoader";
+import { searchLocalFilesWithAi } from "./localFileFinder";
+import { isPathWithinApprovedFolders } from "./localFileFinderLogic";
+import type {
+  AiActionCall,
+  AiAuditResult,
+  AiCommandMessage,
+  AiCommandResponse,
+  AiDocumentContext,
+  AiLocalFileMatch,
+} from "./types";
+
+const INLINE_PDF_BYTE_LIMIT = 14 * 1024 * 1024;
+const MAX_PDF_BYTE_LIMIT = 50 * 1024 * 1024;
+
+interface PreparedPdfInput {
+  block: Record<string, unknown>;
+  cleanup: () => Promise<void>;
+}
+
+async function preparePdfDocumentBlock(
+  ai: InstanceType<Awaited<ReturnType<typeof loadGenAiModule>>["GoogleGenAI"]>,
+  bytes: Uint8Array,
+  filename: string
+): Promise<PreparedPdfInput> {
+  if (bytes.byteLength <= INLINE_PDF_BYTE_LIMIT) {
+    return {
+      block: {
+        type: "document",
+        data: Buffer.from(bytes).toString("base64"),
+        mime_type: "application/pdf",
+      },
+      cleanup: async () => {},
+    };
+  }
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "eganpdf-ai-"));
+  const safeName = path.basename(filename || "document.pdf").replace(/[^a-zA-Z0-9._-]/g, "_");
+  const tmpFile = path.join(tmpDir, safeName.endsWith(".pdf") ? safeName : `${safeName}.pdf`);
+  fs.writeFileSync(tmpFile, Buffer.from(bytes));
+
+  let uploadedName: string | undefined;
+  try {
+    const uploaded = await ai.files.upload({
+      file: tmpFile,
+      config: { mimeType: "application/pdf" },
+    });
+    uploadedName = uploaded.name;
+
+    // Wait briefly if file state is PROCESSING
+    let activeFile = uploaded;
+    let attempts = 0;
+    while (activeFile.state === "PROCESSING" && uploadedName && attempts < 15) {
+      await new Promise((r) => setTimeout(r, 1000));
+      activeFile = await ai.files.get({ name: uploadedName });
+      attempts += 1;
+    }
+
+    return {
+      block: {
+        type: "document",
+        uri: activeFile.uri,
+        mime_type: activeFile.mimeType || "application/pdf",
+      },
+      cleanup: async () => {
+        if (uploadedName) {
+          await ai.files.delete({ name: uploadedName }).catch(() => {});
+        }
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      },
+    };
+  } catch (err) {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    throw err;
+  }
+}
+
+export async function testGeminiConnection(
+  candidateApiKey?: string
+): Promise<{ ok: boolean; model?: string; error?: string }> {
+  const apiKey = candidateApiKey?.trim() || loadStoredGeminiApiKey();
+  if (!apiKey) {
+    return { ok: false, error: "Paste your Gemini API key first." };
+  }
+
+  try {
+    const { GoogleGenAI } = await loadGenAiModule();
+    const ai = new GoogleGenAI({ apiKey });
+    await ai.interactions.create({
+      model: GEMINI_MODEL,
+      input: "Reply with OK.",
+      store: false,
+    });
+    return { ok: true, model: GEMINI_MODEL };
+  } catch (err) {
+    return { ok: false, error: formatGeminiError(err) };
+  }
+}
+
+export async function runSignatureAudit(payload: {
+  bytes: Uint8Array;
+  documentName: string;
+  totalPages: number;
+  thorough?: boolean;
+}): Promise<AiAuditResult> {
+  const apiKey = loadStoredGeminiApiKey();
+  if (!apiKey) {
+    return {
+      ok: false,
+      documentName: payload.documentName,
+      totalPagesAudited: payload.totalPages,
+      clean: false,
+      summary: "Gemini API key is not configured.",
+      findings: [],
+      error: "Add your Gemini API key in AI Settings first.",
+    };
+  }
+
+  if (payload.bytes.byteLength > MAX_PDF_BYTE_LIMIT) {
+    return {
+      ok: false,
+      documentName: payload.documentName,
+      totalPagesAudited: payload.totalPages,
+      clean: false,
+      summary: "File exceeds Gemini's 50 MB PDF limit.",
+      findings: [],
+      error: "Use Compress in the top bar to shrink this PDF under 50 MB, then run the audit again.",
+    };
+  }
+
+  let prepared: PreparedPdfInput | null = null;
+  try {
+    const { GoogleGenAI } = await loadGenAiModule();
+    const ai = new GoogleGenAI({ apiKey });
+    prepared = await preparePdfDocumentBlock(ai, payload.bytes, payload.documentName);
+
+    const interaction = await ai.interactions.create({
+      model: GEMINI_MODEL,
+      store: false,
+      system_instruction:
+        "You are a sharp mortgage closing-package quality auditor. Inspect every page accurately and report only genuine missing signatures, initials, dates, or required borrower/notary fields.",
+      input: [
+        prepared.block,
+        {
+          type: "text",
+          text: buildAuditPrompt(
+            payload.documentName,
+            payload.totalPages,
+            Boolean(payload.thorough)
+          ),
+        },
+      ],
+      response_format: {
+        type: "text",
+        mime_type: "application/json",
+        schema: SIGNATURE_AUDIT_RESPONSE_SCHEMA,
+      },
+    } as never);
+
+    const extracted = extractInteractionResult(interaction);
+    const rawJson = extracted.replyText || (interaction as { output_text?: string }).output_text || "";
+    return parseSignatureAuditResponse(rawJson, payload.documentName, payload.totalPages);
+  } catch (err) {
+    const msg = formatGeminiError(err);
+    return {
+      ok: false,
+      documentName: payload.documentName,
+      totalPagesAudited: payload.totalPages,
+      clean: false,
+      summary: "Signature audit failed.",
+      findings: [],
+      error: msg,
+    };
+  } finally {
+    if (prepared) {
+      await prepared.cleanup().catch(() => {});
+    }
+  }
+}
+
+export async function runAiCommand(payload: {
+  prompt: string;
+  history: AiCommandMessage[];
+  docContext: AiDocumentContext;
+  pdfBytes?: Uint8Array;
+}): Promise<AiCommandResponse> {
+  const apiKey = loadStoredGeminiApiKey();
+  if (!apiKey) {
+    return {
+      ok: false,
+      replyText: "",
+      actions: [],
+      error: "Add your Gemini API key in AI Settings first.",
+    };
+  }
+
+  const settings = loadAiSettings();
+  let prepared: PreparedPdfInput | null = null;
+
+  try {
+    const { GoogleGenAI } = await loadGenAiModule();
+    const ai = new GoogleGenAI({ apiKey });
+
+    const recentTurns = payload.history.slice(-8).map((msg) => ({
+      role: msg.role === "assistant" ? "model" : "user",
+      content: msg.text,
+    }));
+
+    const userContent: Array<Record<string, unknown>> = [];
+    if (payload.pdfBytes && payload.pdfBytes.byteLength > 0) {
+      if (payload.pdfBytes.byteLength <= MAX_PDF_BYTE_LIMIT) {
+        prepared = await preparePdfDocumentBlock(
+          ai,
+          payload.pdfBytes,
+          payload.docContext.documentName
+        );
+        userContent.push(prepared.block);
+      }
+    }
+    userContent.push({ type: "text", text: payload.prompt });
+
+    const inputPayload =
+      recentTurns.length > 0
+        ? [...recentTurns, { role: "user", content: userContent }]
+        : userContent;
+
+    const interaction = await ai.interactions.create({
+      model: GEMINI_MODEL,
+      store: false,
+      system_instruction: buildCommandSystemInstruction(payload.docContext),
+      input: inputPayload,
+      tools: buildInteractionsTools(settings.enableWebSearch),
+    } as never);
+
+    const { replyText, actions } = extractInteractionResult(interaction);
+
+    // Handle local search right in main process & validate any file opens against allowlist
+    let localFiles: AiLocalFileMatch[] | undefined;
+    const filteredActions: AiActionCall[] = [];
+
+    for (const action of actions) {
+      if (action.name === "search_local_files") {
+        const query = String(action.args.query ?? payload.prompt).trim();
+        const found = await searchLocalFilesWithAi(query, settings.searchFolders, apiKey);
+        localFiles = found.matches;
+      } else if (action.name === "open_local_file") {
+        const filePath = String(action.args.filePath ?? "");
+        if (isPathWithinApprovedFolders(filePath, settings.searchFolders)) {
+          filteredActions.push(action);
+        }
+      } else {
+        filteredActions.push(action);
+      }
+    }
+
+    let finalReply = replyText;
+    if (!finalReply && localFiles) {
+      finalReply =
+        localFiles.length > 0
+          ? `Found ${localFiles.length} matching file${localFiles.length === 1 ? "" : "s"} in your approved folders:`
+          : "I couldn't find a matching file in your approved folders. You can add another folder in AI Settings.";
+    }
+
+    return {
+      ok: true,
+      replyText: finalReply,
+      actions: filteredActions,
+      ...(localFiles ? { localFiles } : {}),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      replyText: "",
+      actions: [],
+      error: formatGeminiError(err),
+    };
+  } finally {
+    if (prepared) {
+      await prepared.cleanup().catch(() => {});
+    }
+  }
+}

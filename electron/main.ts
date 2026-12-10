@@ -3,6 +3,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from "electron";
+import { AiLiveSessionManager } from "./aiLiveSession";
+import { runAiCommand, runSignatureAudit, testGeminiConnection } from "./aiService";
+import {
+  clearStoredGeminiApiKey,
+  getAiStatus,
+  saveAiSettings,
+  saveStoredGeminiApiKey,
+} from "./aiStore";
 import { convertFileToSource } from "./converter";
 import { classifyFileExtension, SUPPORTED_EXTENSIONS } from "./converterLogic";
 import { EncompassApiClient } from "./encompassClient";
@@ -11,6 +19,7 @@ import {
   loadStoredEncompassCredentials,
   saveStoredEncompassCredentials,
 } from "./encompassStore";
+import { searchLocalFilesWithAi } from "./localFileFinder";
 import {
   MAX_RECENT_FILES,
   formatRecentFolder,
@@ -27,6 +36,9 @@ import {
   openReleasesPage,
 } from "./updater";
 import type {
+  AiCommandMessage,
+  AiDocumentContext,
+  AiSettings,
   EncompassCredentials,
   EncompassUploadPayload,
   OpenFileResult,
@@ -52,6 +64,7 @@ let lastFocusedWindowId: number | null = null;
 const startupPendingPaths: string[] = [];
 
 const encompassClient = new EncompassApiClient();
+const aiLiveManager = new AiLiveSessionManager();
 
 function getTargetWindowEntry(): WindowEntry | null {
   const focused = BrowserWindow.getFocusedWindow();
@@ -271,6 +284,10 @@ function buildAppMenu(): void {
                 accelerator: "CmdOrCtrl+,",
                 click: () => sendMenuCommand("encompass-settings"),
               },
+              {
+                label: "Smart AI Settings…",
+                click: () => sendMenuCommand("ai-settings"),
+              },
               { type: "separator" as const },
               { role: "services" as const },
               { type: "separator" as const },
@@ -420,6 +437,20 @@ function buildAppMenu(): void {
           label: "Manage Signatures & Stamps…",
           click: () => sendMenuCommand("open-stamps"),
         },
+        { type: "separator" },
+        {
+          label: "Smart AI Command Bar…",
+          accelerator: "CmdOrCtrl+K",
+          click: () => sendMenuCommand("open-ai"),
+        },
+        {
+          label: "Run Signature & Initial Audit",
+          click: () => sendMenuCommand("ai-signature-audit"),
+        },
+        {
+          label: "Smart AI Settings…",
+          click: () => sendMenuCommand("ai-settings"),
+        },
       ],
     },
     {
@@ -514,6 +545,7 @@ function createWindow(initialFile?: OpenFileResult): BrowserWindow {
   });
 
   win.on("closed", () => {
+    void aiLiveManager.stop(winId);
     windows.delete(winId);
     if (lastFocusedWindowId === winId) {
       const remaining = Array.from(windows.keys());
@@ -575,6 +607,10 @@ app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {
     app.quit();
   }
+});
+
+app.on("before-quit", () => {
+  void aiLiveManager.stopAll();
 });
 
 function getStampsFilePath(): string {
@@ -883,4 +919,106 @@ function registerIpcHandlers(): void {
   ipcMain.handle("updater:download", async () => downloadUpdate());
   ipcMain.handle("updater:install", async () => installUpdate());
   ipcMain.handle("updater:open-releases", async () => openReleasesPage());
+
+  // Smart AI IPC handlers
+  ipcMain.handle("ai:get-status", async () => getAiStatus());
+
+  ipcMain.handle(
+    "ai:save-settings",
+    async (_event, payload: { apiKey?: string; settings: AiSettings }) => {
+      if (typeof payload.apiKey === "string" && payload.apiKey.trim()) {
+        const keyRes = saveStoredGeminiApiKey(payload.apiKey);
+        if (!keyRes.ok) {
+          return { ok: false, error: keyRes.error || "Could not save API key." };
+        }
+      }
+      saveAiSettings(payload.settings);
+      return { ok: true, status: getAiStatus() };
+    }
+  );
+
+  ipcMain.handle("ai:clear-api-key", async () => {
+    clearStoredGeminiApiKey();
+    await aiLiveManager.stopAll();
+    return { ok: true, status: getAiStatus() };
+  });
+
+  ipcMain.handle("ai:pick-search-folder", async (event) => {
+    const parentWin = BrowserWindow.fromWebContents(event.sender);
+    const options: Electron.OpenDialogOptions = {
+      title: "Approve Local Folder for Read-Only AI Search",
+      properties: ["openDirectory"],
+    };
+    const dlg = parentWin
+      ? await dialog.showOpenDialog(parentWin, options)
+      : await dialog.showOpenDialog(options);
+    if (dlg.canceled || dlg.filePaths.length === 0) return null;
+    return dlg.filePaths[0];
+  });
+
+  ipcMain.handle("ai:test-connection", async (_event, candidateApiKey?: string) =>
+    testGeminiConnection(candidateApiKey)
+  );
+
+  ipcMain.handle(
+    "ai:run-signature-audit",
+    async (
+      _event,
+      payload: {
+        bytes: Uint8Array;
+        documentName: string;
+        totalPages: number;
+        thorough?: boolean;
+      }
+    ) => runSignatureAudit(payload)
+  );
+
+  ipcMain.handle(
+    "ai:run-command",
+    async (
+      _event,
+      payload: {
+        prompt: string;
+        history: AiCommandMessage[];
+        docContext: AiDocumentContext;
+        pdfBytes?: Uint8Array;
+      }
+    ) => runAiCommand(payload)
+  );
+
+  ipcMain.handle("ai:search-local-files", async (_event, query: string) =>
+    searchLocalFilesWithAi(query)
+  );
+
+  ipcMain.handle("ai:live-start", async (event, docContext: AiDocumentContext) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win) return { ok: false, error: "Window not found." };
+    return aiLiveManager.start(win, docContext);
+  });
+
+  ipcMain.on("ai:live-audio", (event, base64Pcm16k: string) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (win) aiLiveManager.sendAudio(win.id, base64Pcm16k);
+  });
+
+  ipcMain.on("ai:live-text", (event, text: string) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (win) aiLiveManager.sendText(win.id, text);
+  });
+
+  ipcMain.on(
+    "ai:live-tool-results",
+    (
+      event,
+      results: Array<{ id: string; name: string; response: Record<string, unknown> }>
+    ) => {
+      const win = BrowserWindow.fromWebContents(event.sender);
+      if (win) aiLiveManager.sendToolResults(win.id, results);
+    }
+  );
+
+  ipcMain.handle("ai:live-stop", async (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (win) await aiLiveManager.stop(win.id);
+  });
 }

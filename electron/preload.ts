@@ -1,5 +1,9 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type {
+  AiCommandMessage,
+  AiDocumentContext,
+  AiLiveEvent,
+  AiSettings,
   ClearPdfBridge,
   EncompassCredentials,
   EncompassUploadPayload,
@@ -104,6 +108,42 @@ const bridge: ClearPdfBridge = {
       const handler = (_event: Electron.IpcRendererEvent, status: UpdateStatus) => cb(status);
       ipcRenderer.on("updater:status", handler);
       return () => ipcRenderer.removeListener("updater:status", handler);
+    },
+  },
+
+  ai: {
+    getStatus: () => ipcRenderer.invoke("ai:get-status"),
+    saveSettings: (payload: { apiKey?: string; settings: AiSettings }) =>
+      ipcRenderer.invoke("ai:save-settings", payload),
+    clearApiKey: () => ipcRenderer.invoke("ai:clear-api-key"),
+    pickSearchFolder: () => ipcRenderer.invoke("ai:pick-search-folder"),
+    testConnection: (candidateApiKey?: string) =>
+      ipcRenderer.invoke("ai:test-connection", candidateApiKey),
+    runSignatureAudit: (payload: {
+      bytes: Uint8Array;
+      documentName: string;
+      totalPages: number;
+      thorough?: boolean;
+    }) => ipcRenderer.invoke("ai:run-signature-audit", payload),
+    runCommand: (payload: {
+      prompt: string;
+      history: AiCommandMessage[];
+      docContext: AiDocumentContext;
+      pdfBytes?: Uint8Array;
+    }) => ipcRenderer.invoke("ai:run-command", payload),
+    searchLocalFiles: (query: string) => ipcRenderer.invoke("ai:search-local-files", query),
+    liveStart: (docContext: AiDocumentContext) => ipcRenderer.invoke("ai:live-start", docContext),
+    liveSendAudio: (base64Pcm16k: string) => ipcRenderer.send("ai:live-audio", base64Pcm16k),
+    liveSendText: (text: string) => ipcRenderer.send("ai:live-text", text),
+    liveSendToolResults: (
+      results: Array<{ id: string; name: string; response: Record<string, unknown> }>
+    ) => ipcRenderer.send("ai:live-tool-results", results),
+    liveStop: () => ipcRenderer.invoke("ai:live-stop"),
+    onLiveEvent: (cb: (event: AiLiveEvent) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, eventPayload: AiLiveEvent) =>
+        cb(eventPayload);
+      ipcRenderer.on("ai:live-event", handler);
+      return () => ipcRenderer.removeListener("ai:live-event", handler);
     },
   },
 };
