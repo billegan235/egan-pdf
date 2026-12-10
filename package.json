@@ -1,6 +1,6 @@
 {
   "name": "egan-pdf",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Fast, zero-bloat Mac & Windows PDF viewer/editor with Encompass eFolder integration",
   "main": "dist-electron/main.js",
   "author": "Egan Financial Group",

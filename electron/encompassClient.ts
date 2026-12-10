@@ -59,14 +59,19 @@ export class EncompassApiClient {
     return this.creds;
   }
 
-  async getAccessToken(): Promise<string> {
+  async getAccessToken(forceRefresh = false): Promise<string> {
     if (!this.creds || !this.creds.clientId || !this.creds.clientSecret || !this.creds.instanceId) {
       throw new Error("Encompass API credentials are not configured.");
     }
 
     const now = Date.now();
     const fp = credFingerprint(this.creds);
-    if (this.tokenCache && this.tokenCache.fingerprint === fp && this.tokenCache.expiresAt > now + 60_000) {
+    if (
+      !forceRefresh &&
+      this.tokenCache &&
+      this.tokenCache.fingerprint === fp &&
+      this.tokenCache.expiresAt > now + 60_000
+    ) {
       return this.tokenCache.accessToken;
     }
 
@@ -97,9 +102,10 @@ export class EncompassApiClient {
     }
 
     const json = (await res.json()) as { access_token: string; expires_in?: number };
+    const ttlSeconds = Math.min(Math.max(json.expires_in ?? 900, 120), 1500);
     this.tokenCache = {
       accessToken: json.access_token,
-      expiresAt: now + (json.expires_in ?? 1800) * 1000,
+      expiresAt: now + ttlSeconds * 1000,
       fingerprint: fp,
     };
     return json.access_token;
@@ -107,9 +113,16 @@ export class EncompassApiClient {
 
   private async apiFetch<T = unknown>(
     path: string,
-    init: RequestInit = {}
-  ): Promise<{ ok: boolean; status: number; data: T | null; rawText: string }> {
-    const token = await this.getAccessToken();
+    init: RequestInit = {},
+    retryOn401 = true
+  ): Promise<{
+    ok: boolean;
+    status: number;
+    data: T | null;
+    rawText: string;
+    location: string | null;
+  }> {
+    const token = await this.getAccessToken(false);
     const headers = new Headers(init.headers);
     headers.set("Authorization", `Bearer ${token}`);
     if (init.body && !headers.has("Content-Type")) {
@@ -121,6 +134,12 @@ export class EncompassApiClient {
       headers,
     });
 
+    if (res.status === 401 && retryOn401) {
+      this.tokenCache = null;
+      await this.getAccessToken(true);
+      return this.apiFetch<T>(path, init, false);
+    }
+
     const rawText = await res.text();
     let data: T | null = null;
     if (rawText) {
@@ -130,7 +149,13 @@ export class EncompassApiClient {
         data = null;
       }
     }
-    return { ok: res.ok, status: res.status, data, rawText };
+    return {
+      ok: res.ok,
+      status: res.status,
+      data,
+      rawText,
+      location: res.headers.get("location"),
+    };
   }
 
   async listFolders(): Promise<{ ok: boolean; folders: string[]; error?: string }> {
@@ -293,10 +318,18 @@ export class EncompassApiClient {
         const atts = Array.isArray(d.attachments)
           ? (d.attachments as Array<{ entityId?: string; entityName?: string }>)
           : [];
+        const appEntityName =
+          d.application && typeof d.application === "object"
+            ? (d.application as { entityName?: unknown }).entityName
+            : undefined;
         return {
-          id: String(d.id ?? ""),
+          id: String(d.id ?? d.documentId ?? ""),
           title: String(d.title ?? d.documentName ?? "Untitled Document"),
-          applicationName: d.applicationName ? String(d.applicationName) : undefined,
+          applicationName: d.applicationName
+            ? String(d.applicationName)
+            : appEntityName
+              ? String(appEntityName)
+              : undefined,
           status: d.status ? String(d.status) : undefined,
           attachmentCount: atts.length,
           attachments: atts,
@@ -473,14 +506,75 @@ export class EncompassApiClient {
     }
   }
 
+  async createDocumentPlaceholder(
+    loanGuid: string,
+    rawTitle: string
+  ): Promise<{ ok: boolean; documentId?: string; locked?: boolean; error?: string }> {
+    const encLoan = encodeURIComponent(loanGuid);
+    const title = rawTitle.trim() || "Document";
+
+    const tryCreate = (applicationId: string) =>
+      this.apiFetch<{ documentId?: string; id?: string }>(
+        `/encompass/v1/loans/${encLoan}/documents?view=entity`,
+        {
+          method: "POST",
+          body: JSON.stringify({ title, applicationId }),
+        }
+      );
+
+    let res = await tryCreate("All");
+    if (!res.ok && res.status === 400 && /ApplicationId/i.test(res.rawText)) {
+      res = await tryCreate("_borrower1");
+    }
+
+    const fromLocation = res.location ? res.location.split("/").filter(Boolean).pop() ?? "" : "";
+    const documentId = String(res.data?.documentId ?? res.data?.id ?? fromLocation).trim();
+
+    if (!res.ok || !documentId) {
+      const formatted = formatEncompassError(
+        res.data,
+        res.rawText,
+        `Could not create document placeholder (${res.status})`
+      );
+      const isLocked =
+        res.status === 409 || /lock/i.test(formatted) || /currently checked out/i.test(formatted);
+      if (res.status === 401) {
+        return {
+          ok: false,
+          locked: false,
+          error:
+            "Encompass rejected creating the placeholder (401 Unauthorized). Open Encompass → Settings and verify your Encompass Username & Password are entered and have eFolder permissions.",
+        };
+      }
+      return { ok: false, locked: isLocked, error: formatted };
+    }
+
+    return { ok: true, documentId };
+  }
+
   async uploadAttachment(payload: EncompassUploadPayload): Promise<EncompassUploadResult> {
     try {
       const encLoan = encodeURIComponent(payload.loanGuid);
-      const assignTo = payload.documentId
-        ? { entityType: "Document", entityId: payload.documentId }
-        : payload.documentName
-          ? { entityType: "Document", entityName: payload.documentName }
-          : undefined;
+      let resolvedDocumentId = payload.documentId?.trim() || "";
+
+      if (!resolvedDocumentId && payload.documentName?.trim()) {
+        const created = await this.createDocumentPlaceholder(
+          payload.loanGuid,
+          payload.documentName.trim()
+        );
+        if (!created.ok || !created.documentId) {
+          return {
+            ok: false,
+            locked: created.locked,
+            error: created.error || "Could not create eFolder document placeholder.",
+          };
+        }
+        resolvedDocumentId = created.documentId;
+      }
+
+      const assignTo = resolvedDocumentId
+        ? { entityType: "Document", entityId: resolvedDocumentId }
+        : undefined;
 
       const urlRes = await this.apiFetch<{
         attachmentId?: string;
@@ -502,11 +596,23 @@ export class EncompassApiClient {
 
       const targetUrl = urlRes.data?.mediaUrl ?? urlRes.data?.uploadUrl;
       if (!urlRes.ok || !targetUrl) {
-        const errMsg = urlRes.rawText || `Upload URL error (${urlRes.status})`;
+        const errMsg = formatEncompassError(
+          urlRes.data,
+          urlRes.rawText,
+          `Upload URL error (${urlRes.status})`
+        );
         const isLocked =
           urlRes.status === 409 ||
           /lock/i.test(errMsg) ||
           /currently checked out/i.test(errMsg);
+        if (urlRes.status === 401) {
+          return {
+            ok: false,
+            locked: false,
+            error:
+              "Encompass rejected the upload (401 Unauthorized). Open Encompass → Settings and verify your Encompass Username & Password are entered and have eFolder upload permissions.",
+          };
+        }
         return {
           ok: false,
           locked: isLocked,

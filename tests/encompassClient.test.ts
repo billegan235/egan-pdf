@@ -186,4 +186,124 @@ describe("EncompassApiClient", () => {
     const tokenCalls = fetchMock.mock.calls.filter(([u]) => String(u).endsWith("/oauth2/v1/token"));
     expect(tokenCalls).toHaveLength(1);
   });
+
+  it("refreshes the Encompass token automatically and retries once on 401 upload URL errors", async () => {
+    let tokenIssueCount = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+
+      if (url.endsWith("/oauth2/v1/token")) {
+        tokenIssueCount += 1;
+        return new Response(
+          JSON.stringify({ access_token: `tok_${tokenIssueCount}`, expires_in: 1800 }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+
+      if (url.endsWith("/encompass/v3/loans/loan-401/attachmentUploadUrl")) {
+        const auth = new Headers(init?.headers).get("Authorization");
+        if (auth === "Bearer tok_1") {
+          return new Response("", { status: 401 });
+        }
+        return new Response(
+          JSON.stringify({
+            attachmentId: "att-after-refresh",
+            uploadUrl: "https://upload.example.com/retried",
+          }),
+          { status: 200 }
+        );
+      }
+
+      if (url === "https://upload.example.com/retried") {
+        return new Response("", { status: 200 });
+      }
+
+      return new Response("Not Found", { status: 404 });
+    });
+
+    const client = new EncompassApiClient(fetchMock as unknown as typeof fetch);
+    client.setCredentials({
+      clientId: "cid",
+      clientSecret: "csec",
+      instanceId: "BE12345",
+      username: "lo_user",
+      password: "pw",
+    });
+
+    const res = await client.uploadAttachment({
+      loanGuid: "loan-401",
+      title: "Signed Note",
+      filename: "signed-note.pdf",
+      bytes: Uint8Array.from([1, 2, 3]),
+      documentId: "doc-existing",
+    });
+
+    expect(res.ok).toBe(true);
+    expect(res.attachmentId).toBe("att-after-refresh");
+    expect(tokenIssueCount).toBe(2);
+  });
+
+  it("creates a new eFolder document placeholder first and assigns its documentId before requesting upload URL", async () => {
+    let seenAssignTo: { entityType?: string; entityId?: string; entityName?: string } | undefined;
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+
+      if (url.endsWith("/oauth2/v1/token")) {
+        return new Response(JSON.stringify({ access_token: "tok_newdoc", expires_in: 1800 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      if (url.includes("/encompass/v1/loans/loan-newdoc/documents")) {
+        const body = JSON.parse(String(init?.body || "{}"));
+        expect(body.title).toBe("Signed Addendum");
+        expect(body.applicationId).toBe("All");
+        return new Response(JSON.stringify({ documentId: "doc-new-99", title: body.title }), {
+          status: 201,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      if (url.endsWith("/encompass/v3/loans/loan-newdoc/attachmentUploadUrl")) {
+        const body = JSON.parse(String(init?.body || "{}"));
+        seenAssignTo = body.assignTo;
+        return new Response(
+          JSON.stringify({
+            attachmentId: "att-newdoc-1",
+            uploadUrl: "https://upload.example.com/newdoc",
+          }),
+          { status: 200 }
+        );
+      }
+
+      if (url === "https://upload.example.com/newdoc") {
+        return new Response("", { status: 200 });
+      }
+
+      return new Response("Not Found", { status: 404 });
+    });
+
+    const client = new EncompassApiClient(fetchMock as unknown as typeof fetch);
+    client.setCredentials({
+      clientId: "cid",
+      clientSecret: "csec",
+      instanceId: "BE12345",
+      username: "lo_user",
+      password: "pw",
+    });
+
+    const res = await client.uploadAttachment({
+      loanGuid: "loan-newdoc",
+      title: "Signed Addendum",
+      filename: "addendum.pdf",
+      bytes: Uint8Array.from([4, 5, 6]),
+      documentName: "Signed Addendum",
+    });
+
+    expect(res.ok).toBe(true);
+    expect(res.attachmentId).toBe("att-newdoc-1");
+    expect(seenAssignTo).toEqual({ entityType: "Document", entityId: "doc-new-99" });
+  });
 });

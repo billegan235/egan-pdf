@@ -245,6 +245,7 @@ export const EfolderDestinationPicker: React.FC<EfolderDestinationPickerProps> =
         {destMode === "new" && (
           <input
             type="text"
+            autoFocus
             value={newDocName}
             onChange={(e) => onChangeNewDocName(e.target.value)}
             placeholder="e.g. Closing Package"
