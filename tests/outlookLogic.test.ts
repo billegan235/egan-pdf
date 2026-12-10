@@ -4,6 +4,7 @@ import {
   DEFAULT_ENTRA_TENANT_ID,
   buildGraphMessagesQueryUrl,
   buildOutlookAuthorizeUrl,
+  dedupeOutlookAttachments,
   formatOutlookAuthError,
   generatePkcePair,
   isUsefulDocumentAttachment,
@@ -106,5 +107,68 @@ describe("outlookLogic", () => {
 
     const publicClientErr = formatOutlookAuthError("AADSTS7000218: request body must contain client_secret");
     expect(publicClientErr.setupHint).toContain("Allow public client flows");
+  });
+
+  it("deduplicates identical attachment copies across folders while preserving distinct versions", () => {
+    const base = {
+      contentType: "application/pdf",
+      fromName: "Bill Egan",
+      fromEmail: "bill@billegan.com",
+      preview: "",
+    };
+    const results = dedupeOutlookAttachments([
+      {
+        ...base,
+        messageId: "msg-inbox",
+        attachmentId: "att-1",
+        name: "DocuEgan inaugural e_Signed.pdf",
+        sizeBytes: 58000,
+        subject: "Completed & Signed: DocuEgan inaugural",
+        receivedDateTime: "2026-12-09T18:10:00Z",
+      },
+      {
+        ...base,
+        messageId: "msg-sent",
+        attachmentId: "att-2",
+        name: "docuegan inaugural e_signed.pdf",
+        sizeBytes: 58000,
+        subject: "completed & signed: docuegan inaugural",
+        receivedDateTime: "2026-12-09T18:09:50Z",
+      },
+      {
+        ...base,
+        messageId: "msg-archive",
+        attachmentId: "att-3",
+        name: "DocuEgan inaugural e_Signed.pdf",
+        sizeBytes: 59120,
+        subject: "Completed & Signed: DocuEgan inaugural",
+        receivedDateTime: "2026-12-09T18:11:00Z",
+      },
+      {
+        ...base,
+        messageId: "msg-older",
+        attachmentId: "att-4",
+        name: "DocuEgan inaugural e_Signed.pdf",
+        sizeBytes: 58000,
+        subject: "Completed & Signed: DocuEgan inaugural",
+        receivedDateTime: "2026-12-08T14:00:00Z",
+      },
+      {
+        ...base,
+        messageId: "msg-other",
+        attachmentId: "att-5",
+        name: "Smith_Addendum.pdf",
+        sizeBytes: 58000,
+        subject: "Purchase Addendum",
+        receivedDateTime: "2026-12-09T17:00:00Z",
+      },
+    ]);
+
+    expect(results.map((r) => r.messageId)).toEqual([
+      "msg-inbox",
+      "msg-archive",
+      "msg-older",
+      "msg-other",
+    ]);
   });
 });

@@ -10,6 +10,7 @@ import {
   OUTLOOK_READWRITE_SCOPES,
   buildGraphMessagesQueryUrl,
   buildOutlookAuthorizeUrl,
+  dedupeOutlookAttachments,
   formatOutlookAuthError,
   generatePkcePair,
   isUsefulDocumentAttachment,
@@ -447,7 +448,7 @@ export async function searchOutlookAttachments(query: string): Promise<{
     }
 
     items.sort((a, b) => (b.receivedDateTime || "").localeCompare(a.receivedDateTime || ""));
-    return { ok: true, items };
+    return { ok: true, items: dedupeOutlookAttachments(items) };
   } catch (err) {
     return {
       ok: false,

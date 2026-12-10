@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import path from "node:path";
+import type { OutlookAttachmentItem } from "./types";
 
 // Public Microsoft Entra ID application identifiers (not secrets) for Egan Financial Group M365 sign-in.
 export const DEFAULT_ENTRA_TENANT_ID = "529bada3-f259-4c19-bc48-3da78a2d9674";
@@ -129,6 +130,29 @@ export function isUsefulDocumentAttachment(att: {
   if (SUPPORTED_DOC_EXTENSIONS.has(ext)) return true;
   const ct = (att.contentType || "").toLowerCase();
   return ct === "application/pdf" || ct.startsWith("image/");
+}
+
+export function dedupeOutlookAttachments(
+  items: OutlookAttachmentItem[]
+): OutlookAttachmentItem[] {
+  const seen = new Set<string>();
+  const deduped: OutlookAttachmentItem[] = [];
+
+  for (const item of items) {
+    const day = (item.receivedDateTime || "").slice(0, 10);
+    const key = [
+      item.name.trim().toLowerCase(),
+      String(item.sizeBytes || 0),
+      item.subject.trim().toLowerCase(),
+      day,
+    ].join("|");
+
+    if (seen.has(key)) continue;
+    seen.add(key);
+    deduped.push(item);
+  }
+
+  return deduped;
 }
 
 export function formatOutlookAuthError(rawText: string): {

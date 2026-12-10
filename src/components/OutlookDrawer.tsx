@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ChevronDown,
@@ -51,23 +51,33 @@ export const OutlookDrawer: React.FC<OutlookDrawerProps> = ({
   const [query, setQuery] = useState("");
   const [pdfsOnly, setPdfsOnly] = useState(false);
   const [items, setItems] = useState<OutlookAttachmentItem[]>([]);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [lastSearchedQuery, setLastSearchedQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [busyAttachmentKey, setBusyAttachmentKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [setupHint, setSetupHint] = useState<string | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [customTenantId, setCustomTenantId] = useState(status.tenantId);
   const [customClientId, setCustomClientId] = useState(status.clientId);
 
   const runSearch = useCallback(
-    async (searchText: string) => {
+    async (searchText: string, allowEmptyBrowse = false) => {
       if (!window.clearPdf?.outlook || !status.connected) return;
+      const trimmed = searchText.trim();
+      if (!trimmed && !allowEmptyBrowse) {
+        searchInputRef.current?.focus();
+        return;
+      }
       setLoading(true);
       setError(null);
+      setHasSearched(true);
+      setLastSearchedQuery(trimmed);
       try {
-        const res = await window.clearPdf.outlook.searchAttachments(searchText);
+        const res = await window.clearPdf.outlook.searchAttachments(trimmed);
         if (!res.ok) {
           setError(res.error || "Could not search Outlook attachments.");
           setItems([]);
@@ -81,11 +91,12 @@ export const OutlookDrawer: React.FC<OutlookDrawerProps> = ({
     [status.connected]
   );
 
+  // Strictly on-demand: focus the search box when connected without fetching mail automatically
   useEffect(() => {
     if (status.connected) {
-      void runSearch("");
+      searchInputRef.current?.focus();
     }
-  }, [status.connected, runSearch]);
+  }, [status.connected]);
 
   const visibleItems = useMemo(() => {
     if (!pdfsOnly) return items;
@@ -124,9 +135,21 @@ export const OutlookDrawer: React.FC<OutlookDrawerProps> = ({
     if (!window.clearPdf?.outlook) return;
     const next = await window.clearPdf.outlook.signOut();
     onStatusChange(next);
+    setQuery("");
     setItems([]);
+    setHasSearched(false);
+    setLastSearchedQuery("");
     setError(null);
     setSetupHint(null);
+  };
+
+  const handleClearSearch = () => {
+    setQuery("");
+    setItems([]);
+    setHasSearched(false);
+    setLastSearchedQuery("");
+    setError(null);
+    searchInputRef.current?.focus();
   };
 
   const handlePullAttachment = async (
@@ -317,57 +340,73 @@ export const OutlookDrawer: React.FC<OutlookDrawerProps> = ({
               <div className="relative flex-1 min-w-0">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                 <input
+                  ref={searchInputRef}
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search contract, addendum, borrower…"
+                  placeholder="Search borrower, contract, addendum…"
                   className="w-full h-8 pl-8 pr-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
                 />
               </div>
               <button
                 type="submit"
-                disabled={loading}
-                className="h-8 px-3 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-medium shrink-0 cursor-pointer"
+                disabled={loading || !query.trim()}
+                className="h-8 px-3 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-45 text-white text-xs font-medium shrink-0 cursor-pointer"
               >
                 Search
               </button>
-              <button
-                type="button"
-                onClick={() => void runSearch(query)}
-                disabled={loading}
-                title="Refresh inbox attachments"
-                className="h-8 w-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 flex items-center justify-center shrink-0 cursor-pointer"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-              </button>
+              {hasSearched && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void runSearch(lastSearchedQuery, lastSearchedQuery === "")}
+                    disabled={loading}
+                    title="Refresh results"
+                    className="h-8 w-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 flex items-center justify-center shrink-0 cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleClearSearch}
+                    disabled={loading}
+                    title="Clear results"
+                    className="h-8 w-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 flex items-center justify-center shrink-0 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              )}
             </div>
 
-            <div className="flex items-center justify-between text-[11px]">
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setPdfsOnly(false)}
-                  className={`px-2 py-0.5 rounded-md font-medium cursor-pointer ${
-                    !pdfsOnly
-                      ? "bg-sky-600/25 text-sky-300 border border-sky-500/40"
-                      : "text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  All Docs ({items.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPdfsOnly(true)}
-                  className={`px-2 py-0.5 rounded-md font-medium cursor-pointer ${
-                    pdfsOnly
-                      ? "bg-sky-600/25 text-sky-300 border border-sky-500/40"
-                      : "text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  PDFs Only
-                </button>
+            {hasSearched && (
+              <div className="flex items-center justify-between text-[11px]">
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setPdfsOnly(false)}
+                    className={`px-2 py-0.5 rounded-md font-medium cursor-pointer ${
+                      !pdfsOnly
+                        ? "bg-sky-600/25 text-sky-300 border border-sky-500/40"
+                        : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    All Docs ({items.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPdfsOnly(true)}
+                    className={`px-2 py-0.5 rounded-md font-medium cursor-pointer ${
+                      pdfsOnly
+                        ? "bg-sky-600/25 text-sky-300 border border-sky-500/40"
+                        : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    PDFs Only
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
           </form>
 
           {error && (
@@ -382,6 +421,26 @@ export const OutlookDrawer: React.FC<OutlookDrawerProps> = ({
               <div className="py-12 text-center space-y-2">
                 <Loader2 className="w-5 h-5 text-sky-400 animate-spin mx-auto" />
                 <div className="text-xs text-slate-400">Searching Outlook attachments…</div>
+              </div>
+            ) : !hasSearched ? (
+              <div className="py-12 px-4 text-center space-y-2.5">
+                <div className="w-9 h-9 rounded-xl bg-slate-800/80 border border-slate-700 flex items-center justify-center mx-auto">
+                  <Search className="w-4 h-4 text-sky-400" />
+                </div>
+                <div className="text-xs font-semibold text-slate-200">
+                  On-Demand Outlook Search
+                </div>
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  Type a borrower name, contract, or addendum above and press Enter. Nothing is
+                  fetched or cached until you search.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void runSearch("", true)}
+                  className="text-[11px] text-slate-400 hover:text-sky-300 underline-offset-2 hover:underline cursor-pointer pt-1"
+                >
+                  Or load recent attachments
+                </button>
               </div>
             ) : visibleItems.length === 0 ? (
               <div className="py-10 text-center space-y-1.5 text-xs text-slate-400">
@@ -423,14 +482,15 @@ export const OutlookDrawer: React.FC<OutlookDrawerProps> = ({
                       <button
                         onClick={() => void handlePullAttachment(item, "open")}
                         disabled={Boolean(busyAttachmentKey)}
-                        className="flex-1 h-7 px-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+                        title="Download and open in a new tab"
+                        className="flex-1 h-7 px-2.5 rounded-lg bg-sky-600/90 hover:bg-sky-500 disabled:opacity-50 text-white text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
                       >
                         {isBusyOpen ? (
                           <Loader2 className="w-3 h-3 animate-spin" />
                         ) : (
                           <FolderOpen className="w-3 h-3" />
                         )}
-                        <span>Open Tab</span>
+                        <span>Open</span>
                       </button>
                       {hasOpenDocument && (
                         <button
