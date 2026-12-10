@@ -1,6 +1,7 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
+  ClipboardPaste,
   Eye,
   EyeOff,
   FolderPlus,
@@ -43,6 +44,39 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const keyInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!status.configured) {
+      window.setTimeout(() => keyInputRef.current?.focus(), 40);
+    }
+  }, [status.configured]);
+
+  const handlePasteKey = async () => {
+    try {
+      const clipText = window.clearPdf?.readClipboardText
+        ? await window.clearPdf.readClipboardText()
+        : await navigator.clipboard.readText();
+      const trimmed = (clipText || "").trim();
+      if (!trimmed) {
+        setFeedback({
+          ok: false,
+          text: "Your clipboard is empty. Copy the key from Google AI Studio first.",
+        });
+        return;
+      }
+      setApiKeyInput(trimmed);
+      setFeedback({
+        ok: true,
+        text: "Pasted key from clipboard — click Test Connection or Save Settings.",
+      });
+    } catch {
+      setFeedback({
+        ok: false,
+        text: "Could not read clipboard automatically — click the box and press ⌘V (or right-click → Paste).",
+      });
+    }
+  };
 
   const buildSettingsPayload = (): AiSettings => ({
     searchFolders,
@@ -149,15 +183,16 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
               )}
             </div>
 
-            <div className="flex items-center gap-2">
-              <div className="relative flex-1">
+            <div className="flex items-center gap-1.5">
+              <div className="relative flex-1 min-w-0">
                 <input
+                  ref={keyInputRef}
                   type={showKey ? "text" : "password"}
                   value={apiKeyInput}
                   onChange={(e) => setApiKeyInput(e.target.value)}
                   placeholder={
                     status.configured
-                      ? "•••••••••••••••••••••• (leave blank to keep current key)"
+                      ? "•••••••••••••••••••••• (leave blank to keep)"
                       : "Paste AQ. or AIza key from Google AI Studio"
                   }
                   autoComplete="off"
@@ -174,9 +209,18 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
               </div>
               <button
                 type="button"
+                onClick={() => void handlePasteKey()}
+                title="Paste API key from clipboard"
+                className="h-9 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-sky-300 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <ClipboardPaste className="w-3.5 h-3.5 shrink-0" />
+                <span>Paste</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => void handleTest()}
                 disabled={testing}
-                className="h-9 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 whitespace-nowrap disabled:opacity-50 cursor-pointer"
+                className="h-9 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
               >
                 {testing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Test Connection"}
               </button>

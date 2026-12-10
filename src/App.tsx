@@ -2280,6 +2280,7 @@ export function App() {
         open={showAiBar}
         configured={aiStatus.configured}
         hasDocument={pages.length > 0}
+        sidebarOpen={pages.length > 0 && showThumbnails && !showPageGrid}
         running={aiRunning}
         liveStatus={liveStatus}
         liveInputCaption={liveInputCaption}

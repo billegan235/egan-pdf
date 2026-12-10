@@ -195,6 +195,7 @@ export type AiLiveEvent =
 
 export interface ClearPdfBridge {
   signalRendererReady: () => void;
+  readClipboardText: () => Promise<string>;
   openNewWindow: (initialFile?: OpenFileResult) => Promise<void>;
   closeCurrentWindow: () => void;
   getPathForFile: (file: File) => string;

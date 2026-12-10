@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell } from "electron";
 import { AiLiveSessionManager } from "./aiLiveSession";
 import { runAiCommand, runSignatureAudit, testGeminiConnection } from "./aiService";
 import {
@@ -540,6 +540,33 @@ function createWindow(initialFile?: OpenFileResult): BrowserWindow {
     win.loadFile(path.join(__dirname, "..", "dist", "index.html"));
   }
 
+  // Native right-click Cut / Copy / Paste menu for all inputs & text selections
+  win.webContents.on("context-menu", (_event, params) => {
+    const items: Electron.MenuItemConstructorOptions[] = [];
+    if (params.isEditable) {
+      items.push(
+        { role: "cut", enabled: params.editFlags.canCut },
+        { role: "copy", enabled: params.editFlags.canCopy },
+        { role: "paste", enabled: params.editFlags.canPaste },
+        { type: "separator" },
+        { role: "selectAll", enabled: params.editFlags.canSelectAll }
+      );
+    } else if (params.selectionText && params.selectionText.trim()) {
+      items.push({ role: "copy" });
+    }
+    if (items.length > 0) {
+      Menu.buildFromTemplate(items).popup({ window: win });
+    }
+  });
+
+  // Open external links (such as Google AI Studio) in the system browser
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) {
+      void shell.openExternal(url);
+    }
+    return { action: "deny" };
+  });
+
   win.on("focus", () => {
     lastFocusedWindowId = winId;
   });
@@ -626,6 +653,8 @@ function registerIpcHandlers(): void {
     entry.ready = true;
     void flushWindowPending(entry);
   });
+
+  ipcMain.handle("clipboard:read-text", () => clipboard.readText());
 
   ipcMain.handle("window:open-new", (_event, initialFile?: OpenFileResult) => {
     createWindow(initialFile);

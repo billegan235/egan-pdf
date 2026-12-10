@@ -18,6 +18,8 @@ const bridge: ClearPdfBridge = {
     ipcRenderer.send("app:renderer-ready");
   },
 
+  readClipboardText: () => ipcRenderer.invoke("clipboard:read-text"),
+
   openNewWindow: (initialFile?: OpenFileResult) => ipcRenderer.invoke("window:open-new", initialFile),
 
   closeCurrentWindow: () => {
