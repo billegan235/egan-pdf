@@ -22,10 +22,12 @@ Fast, zero-bloat PDF viewer and editor for **Windows** and **Mac** — opens str
 
 ---
 
-## What's Included
-- **Locked Single-Page Continuous Scroll** + Fit Width (`⌘9`)
+## What's Included (v1.1.0)
+- **Locked Single-Page Continuous Scroll** + Fit Width (`⌘9`) & **Open Recent** (last 20 documents)
 - **Markup & Signing:** Highlight, Line, Rectangle & Circle (Outline or Shaded Fill), Text, Today's Date, Saved Signatures/Stamps, Whiteout, and True Redact
 - **Drop-In Any Customer File:** PDFs, Word docs (`.docx` / `.doc`), iPhone `.heic` photos, JPG, PNG, and scans
-- **Page & Closing Tools:** Swap in a single scanned signature page, reorder/delete/extract pages, Side-by-Side Assemble, Clean Up Scans (removes blank pages & shadows), and Compress under target MB
+- **Page & Closing Tools:** Full-window **Visual Page Grid**, **Move-to-Page #**, smooth drag auto-scroll, inter-page drop slots, Side-by-Side Assemble, Clean Up Scans, and Compress under target MB
+- **Smart AI Mode & Live Voice:** Pinned AI Command Bar, Gemini Live push-to-talk voice, 1-click Signature & Initial Audit, and Local File Finder
+- **Microsoft 365 Outlook Integration:** Zero-key company sign-in, on-demand inbox attachment search (deduplicated), and 1-click AI email drafting with the active PDF attached
 - **Encompass eFolder Integration:** Open loans and save directly back into Encompass eFolder
 - **Automatic Updates:** Windows updates automatically; Mac alerts you with a one-click update button
