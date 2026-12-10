@@ -108,6 +108,74 @@ export function reorderPages(pages: PageRef[], fromIndex: number, toIndex: numbe
   return copy;
 }
 
+/**
+ * Moves one or more selected pages (preserving their relative order) so the moved
+ * block starts at the requested 1-based page number (e.g., moving Page 1 to 110
+ * places it at Page 110; moving 3 pages to 110 places them cleanly at the end).
+ */
+export function movePagesToPosition(
+  pages: PageRef[],
+  idsToMove: Set<string>,
+  targetOneBasedPosition: number
+): PageRef[] {
+  if (idsToMove.size === 0 || pages.length <= 1 || !Number.isFinite(targetOneBasedPosition)) {
+    return pages;
+  }
+  const moving = pages.filter((p) => idsToMove.has(p.id));
+  if (moving.length === 0 || moving.length >= pages.length) return pages;
+
+  const remaining = pages.filter((p) => !idsToMove.has(p.id));
+  const clampedPos = Math.max(1, Math.min(Math.floor(targetOneBasedPosition), pages.length));
+  const insertIdx = Math.min(clampedPos - 1, remaining.length);
+
+  return [
+    ...remaining.slice(0, insertIdx),
+    ...moving,
+    ...remaining.slice(insertIdx),
+  ];
+}
+
+/**
+ * Moves one or more selected pages into an exact inter-page gap index
+ * (`0` = before Page 1, `k` = between Page k and Page k+1, `pages.length` = after last page).
+ */
+export function movePagesToGap(
+  pages: PageRef[],
+  idsToMove: Set<string>,
+  gapIndex: number
+): PageRef[] {
+  if (idsToMove.size === 0 || pages.length <= 1 || !Number.isFinite(gapIndex)) {
+    return pages;
+  }
+  const clampedGap = Math.max(0, Math.min(Math.floor(gapIndex), pages.length));
+  const moving = pages.filter((p) => idsToMove.has(p.id));
+  if (moving.length === 0 || moving.length >= pages.length) return pages;
+
+  let insertIdx = 0;
+  for (let i = 0; i < clampedGap; i++) {
+    if (!idsToMove.has(pages[i].id)) insertIdx += 1;
+  }
+  const remaining = pages.filter((p) => !idsToMove.has(p.id));
+  return [
+    ...remaining.slice(0, insertIdx),
+    ...moving,
+    ...remaining.slice(insertIdx),
+  ];
+}
+
+/**
+ * Human-readable label for an inter-page gap (`0..totalPages`).
+ */
+export function formatInterPageGapLabel(
+  gapIndex: number,
+  totalPages: number,
+  action = "Drop"
+): string {
+  if (gapIndex <= 0) return `${action} before Page 1`;
+  if (gapIndex >= totalPages) return `${action} after Page ${totalPages}`;
+  return `${action} between Page ${gapIndex} & ${gapIndex + 1}`;
+}
+
 export function rotatePagesByIds(
   pages: PageRef[],
   idsToRotate: Set<string>,

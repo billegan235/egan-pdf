@@ -5,6 +5,7 @@ import {
   FilePlus2,
   FolderOpen,
   Layers,
+  LayoutGrid,
   Mail,
   Minimize2,
   PanelLeft,
@@ -31,6 +32,7 @@ interface TopBarProps {
   canUndo: boolean;
   canRedo: boolean;
   showThumbnails: boolean;
+  showPageGrid: boolean;
   showAnnotateBar: boolean;
   showEncompass: boolean;
   encompassConnected: boolean;
@@ -48,6 +50,7 @@ interface TopBarProps {
   onUndo: () => void;
   onRedo: () => void;
   onToggleThumbnails: () => void;
+  onTogglePageGrid: () => void;
   onToggleAnnotateBar: () => void;
   onOpenScanCleanup: () => void;
   onOpenCompress: () => void;
@@ -69,6 +72,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   canUndo,
   canRedo,
   showThumbnails,
+  showPageGrid,
   showAnnotateBar,
   showEncompass,
   encompassConnected,
@@ -86,6 +90,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onUndo,
   onRedo,
   onToggleThumbnails,
+  onTogglePageGrid,
   onToggleAnnotateBar,
   onOpenScanCleanup,
   onOpenCompress,
@@ -330,18 +335,32 @@ export const TopBar: React.FC<TopBarProps> = ({
       {/* Right: Page & Package Tools */}
       {hasDocument ? (
         <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            onClick={onToggleThumbnails}
-            title="Toggle Page Thumbnails (⌘B)"
-            className={`h-8 px-2.5 flex items-center gap-1.5 rounded-md border text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
-              showThumbnails
-                ? "bg-sky-600/25 text-sky-300 border-sky-500/40"
-                : "bg-slate-800/90 hover:bg-slate-700/90 border-slate-700/70 text-slate-200"
-            }`}
-          >
-            <PanelLeft className="w-3.5 h-3.5 shrink-0" />
-            <span>Pages</span>
-          </button>
+          <div className="h-8 flex items-center rounded-md bg-slate-800/90 border border-slate-700/70 overflow-hidden divide-x divide-slate-700/70 shrink-0">
+            <button
+              onClick={onToggleThumbnails}
+              title="Toggle Page Thumbnails (⌘B)"
+              className={`h-full px-2.5 flex items-center gap-1.5 text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
+                showThumbnails && !showPageGrid
+                  ? "bg-sky-600/25 text-sky-300"
+                  : "text-slate-200 hover:bg-slate-700/90"
+              }`}
+            >
+              <PanelLeft className="w-3.5 h-3.5 shrink-0" />
+              <span>Pages</span>
+            </button>
+            <button
+              onClick={onTogglePageGrid}
+              title="Open Visual Page Grid Organizer"
+              className={`h-full px-2.5 flex items-center gap-1.5 text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
+                showPageGrid
+                  ? "bg-sky-600 text-white"
+                  : "text-slate-200 hover:bg-slate-700/90"
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+              <span>Grid</span>
+            </button>
+          </div>
 
           <button
             onClick={onToggleAnnotateBar}

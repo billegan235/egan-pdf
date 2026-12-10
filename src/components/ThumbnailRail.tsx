@@ -1,6 +1,9 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowRight,
   FileOutput,
+  FilePlus2,
+  LayoutGrid,
   Plus,
   RefreshCw,
   RotateCw,
@@ -8,169 +11,10 @@ import {
   Trash2,
 } from "lucide-react";
 import type { PageRef, SourceAsset } from "../types/pdf";
-import { getEffectivePageSize } from "../lib/pdfEngine";
-import { paintAnnotationsOnCanvas, renderBasePageToCanvas } from "../lib/pdfRender";
+import { formatInterPageGapLabel } from "../lib/pdfEngine";
 import { EGAN_TAB_DRAG_MIME } from "../lib/tabManager";
-
-interface ThumbnailItemProps {
-  page: PageRef;
-  index: number;
-  sources: Map<string, SourceAsset>;
-  isActive: boolean;
-  isSelected: boolean;
-  onSelect: (index: number, e: React.MouseEvent) => void;
-  onReplacePage: (index: number) => void;
-  onInsertAfter: (index: number) => void;
-  onRotatePage: (pageId: string) => void;
-  onDeletePage: (pageId: string) => void;
-  onDragStart: (index: number) => void;
-  onDragOver: (e: React.DragEvent, index: number) => void;
-  onDrop: (e: React.DragEvent, index: number) => void;
-  isDragOver: boolean;
-  dragOverLabel?: string;
-  onContextMenu: (e: React.MouseEvent, index: number) => void;
-}
-
-const ThumbnailItem: React.FC<ThumbnailItemProps> = ({
-  page,
-  index,
-  sources,
-  isActive,
-  isSelected,
-  onSelect,
-  onReplacePage,
-  onInsertAfter,
-  onRotatePage,
-  onDeletePage,
-  onDragStart,
-  onDragOver,
-  onDrop,
-  isDragOver,
-  dragOverLabel,
-  onContextMenu,
-}) => {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [isVisible, setIsVisible] = useState(false);
-
-  const effective = getEffectivePageSize(page);
-  const renderKey = `${page.sourceId}-${page.sourcePageIndex}-${page.baseRotation}-${page.rotationDelta}-${page.enhancedImageBytes?.byteLength ?? 0}-${page.annotations.length}`;
-
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const obs = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting) {
-          setIsVisible(true);
-        }
-      },
-      { rootMargin: "250px 0px" }
-    );
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, []);
-
-  useEffect(() => {
-    if (!isVisible) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    let cancelled = false;
-
-    (async () => {
-      try {
-        await renderBasePageToCanvas(sources, page, canvas, 220);
-        if (cancelled) return;
-        const ctx = canvas.getContext("2d");
-        if (ctx && page.annotations.length > 0) {
-          await paintAnnotationsOnCanvas(ctx, page.annotations, canvas.width, canvas.height);
-        }
-      } catch {
-        // ignore stale render
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isVisible, renderKey, sources, page]);
-
-  return (
-    <div
-      ref={containerRef}
-      draggable
-      onDragStart={() => onDragStart(index)}
-      onDragOver={(e) => onDragOver(e, index)}
-      onDrop={(e) => onDrop(e, index)}
-      onClick={(e) => onSelect(index, e)}
-      onContextMenu={(e) => onContextMenu(e, index)}
-      className={`group relative rounded-xl p-2 transition cursor-pointer border ${
-        isDragOver
-          ? "border-sky-400 bg-sky-500/15"
-          : isSelected
-            ? "border-sky-500 bg-sky-500/15 ring-1 ring-sky-500/40"
-            : isActive
-              ? "border-slate-500 bg-slate-800/80"
-              : "border-transparent hover:border-slate-700 hover:bg-slate-800/40"
-      }`}
-    >
-      <div
-        className="w-full bg-white rounded-md overflow-hidden shadow-md flex items-center justify-center"
-        style={{ aspectRatio: `${effective.widthPt} / ${effective.heightPt}` }}
-      >
-        <canvas ref={canvasRef} className="w-full h-full object-contain block" />
-      </div>
-
-      {/* Hover quick-action strip */}
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="opacity-0 group-hover:opacity-100 transition-opacity absolute top-3 right-3 flex items-center gap-1 bg-slate-950/90 backdrop-blur border border-slate-700 rounded-lg p-1 shadow-lg"
-      >
-        <button
-          onClick={() => onReplacePage(index)}
-          title="Replace this page (PDF or scanned image)"
-          className="p-1 rounded hover:bg-sky-600 text-slate-200 hover:text-white cursor-pointer"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-        </button>
-        <button
-          onClick={() => onInsertAfter(index)}
-          title="Insert PDF or image after this page"
-          className="p-1 rounded hover:bg-slate-700 text-slate-200 cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" />
-        </button>
-        <button
-          onClick={() => onRotatePage(page.id)}
-          title="Rotate 90° clockwise"
-          className="p-1 rounded hover:bg-slate-700 text-slate-200 cursor-pointer"
-        >
-          <RotateCw className="w-3.5 h-3.5" />
-        </button>
-        <button
-          onClick={() => onDeletePage(page.id)}
-          title="Delete page"
-          className="p-1 rounded hover:bg-rose-600 text-slate-200 hover:text-white cursor-pointer"
-        >
-          <Trash2 className="w-3.5 h-3.5" />
-        </button>
-      </div>
-
-      <div className="mt-1.5 flex items-center justify-between px-1">
-        <span className="text-[11px] font-medium text-slate-300">Page {index + 1}</span>
-        {isDragOver && dragOverLabel ? (
-          <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/25 text-sky-300 font-medium">
-            {dragOverLabel}
-          </span>
-        ) : page.enhancedImageBytes ? (
-          <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">
-            Cleaned
-          </span>
-        ) : null}
-      </div>
-    </div>
-  );
-};
+import { useDragAutoScroll } from "../lib/useDragAutoScroll";
+import { PageThumbnailCanvas } from "./PageThumbnailCanvas";
 
 interface ThumbnailRailProps {
   pages: PageRef[];
@@ -180,14 +24,17 @@ interface ThumbnailRailProps {
   cutAfterIndices: number[];
   onSelectPage: (index: number, e: React.MouseEvent) => void;
   onReplacePage: (index: number) => void;
-  onInsertAfter: (index: number) => void;
+  onInsertAt: (insertIndex: number) => void;
   onRotatePages: (ids: Set<string>) => void;
   onDeletePages: (ids: Set<string>) => void;
-  onReorderPages: (fromIndex: number, toIndex: number) => void;
-  onDropTabAfterIndex?: (tabId: string, afterIndex: number) => void;
+  onMovePagesToPosition: (ids: Set<string>, targetOneBasedPos: number) => void;
+  onMovePagesToGap: (ids: Set<string>, gapIndex: number) => void;
+  onDropFilesAtGap: (files: FileList, gapIndex: number) => void;
+  onDropTabAtGap?: (tabId: string, gapIndex: number) => void;
   onToggleCut: (afterIndex: number) => void;
   onSplitNow: () => void;
   onExtractSelected: () => void;
+  onOpenPageGrid: () => void;
 }
 
 export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
@@ -198,18 +45,34 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
   cutAfterIndices,
   onSelectPage,
   onReplacePage,
-  onInsertAfter,
+  onInsertAt,
   onRotatePages,
   onDeletePages,
-  onReorderPages,
-  onDropTabAfterIndex,
+  onMovePagesToPosition,
+  onMovePagesToGap,
+  onDropFilesAtGap,
+  onDropTabAtGap,
   onToggleCut,
   onSplitNow,
   onExtractSelected,
+  onOpenPageGrid,
 }) => {
-  const [dragFrom, setDragFrom] = useState<number | null>(null);
-  const [dragOver, setDragOver] = useState<number | null>(null);
-  const [tabDragOver, setTabDragOver] = useState<number | null>(null);
+  const scrollListRef = useRef<HTMLDivElement>(null);
+  const moveInputRef = useRef<HTMLInputElement>(null);
+  const { handleContainerDragOver, stopAutoScroll, scrollEdge } = useDragAutoScroll(scrollListRef, {
+    edgeZonePx: 110,
+    maxStepPx: 26,
+  });
+
+  const [draggingIds, setDraggingIds] = useState<Set<string> | null>(null);
+  const [activeGapIndex, setActiveGapIndex] = useState<number | null>(null);
+  const [activeDragSource, setActiveDragSource] = useState<"pages" | "tab" | "files" | null>(null);
+
+  const [moveTargetInput, setMoveTargetInput] = useState("");
+  const [showInsertPanel, setShowInsertPanel] = useState(false);
+  const [insertMode, setInsertMode] = useState<"after" | "before">("after");
+  const [insertPageInput, setInsertPageInput] = useState("1");
+
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -223,14 +86,149 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
     return () => window.removeEventListener("click", close);
   }, []);
 
-  const cutSet = new Set(cutAfterIndices);
+  const safeActiveIndex = Math.max(0, Math.min(currentPageIndex, Math.max(0, pages.length - 1)));
+  useEffect(() => {
+    setInsertPageInput(String(safeActiveIndex + 1));
+  }, [safeActiveIndex]);
+
+  const cutSet = useMemo(() => new Set(cutAfterIndices), [cutAfterIndices]);
   const selectedCount = selectedPageIds.size;
 
+  const targetIdsForMove = useMemo(() => {
+    if (selectedCount > 0) return selectedPageIds;
+    const activePage = pages[safeActiveIndex];
+    return activePage ? new Set([activePage.id]) : new Set<string>();
+  }, [selectedCount, selectedPageIds, pages, safeActiveIndex]);
+
+  const firstSelectedOneBased = useMemo(() => {
+    const idx = pages.findIndex((p) => targetIdsForMove.has(p.id));
+    return idx >= 0 ? idx + 1 : safeActiveIndex + 1;
+  }, [pages, targetIdsForMove, safeActiveIndex]);
+
+  const handleMoveSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const num = parseInt(moveTargetInput, 10);
+    if (Number.isNaN(num) || targetIdsForMove.size === 0) return;
+    onMovePagesToPosition(targetIdsForMove, num);
+    setMoveTargetInput("");
+  };
+
+  const handleInsertByNumberSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = parseInt(insertPageInput, 10);
+    if (Number.isNaN(parsed)) return;
+    const clampedPage = Math.max(1, Math.min(parsed, pages.length));
+    const idx = insertMode === "before" ? clampedPage - 1 : clampedPage;
+    onInsertAt(idx);
+  };
+
+  const detectDragSource = (e: React.DragEvent): "pages" | "tab" | "files" => {
+    if (e.dataTransfer.types.includes(EGAN_TAB_DRAG_MIME)) return "tab";
+    if (e.dataTransfer.types.includes("Files")) return "files";
+    return "pages";
+  };
+
+  const clearDragState = () => {
+    setDraggingIds(null);
+    setActiveGapIndex(null);
+    setActiveDragSource(null);
+    stopAutoScroll();
+  };
+
+  const handleDropAtGap = (e: React.DragEvent, gapIndex: number) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const droppedTabId = e.dataTransfer.getData(EGAN_TAB_DRAG_MIME);
+    if (droppedTabId) {
+      onDropTabAtGap?.(droppedTabId, gapIndex);
+    } else if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      onDropFilesAtGap(e.dataTransfer.files, gapIndex);
+    } else if (draggingIds && draggingIds.size > 0) {
+      onMovePagesToGap(draggingIds, gapIndex);
+    }
+    clearDragState();
+  };
+
+  const getGapLabel = (gapIndex: number): string => {
+    if (activeDragSource === "tab") {
+      return formatInterPageGapLabel(gapIndex, pages.length, "Insert tab");
+    }
+    if (activeDragSource === "files") {
+      return formatInterPageGapLabel(gapIndex, pages.length, "Insert file");
+    }
+    const count = draggingIds?.size ?? 1;
+    return formatInterPageGapLabel(
+      gapIndex,
+      pages.length,
+      count > 1 ? `Move ${count} pgs` : "Move here"
+    );
+  };
+
+  const renderGapSlot = (gapIndex: number, cutAfterIndex?: number) => {
+    const isDropTarget = activeGapIndex === gapIndex;
+    const hasCut = cutAfterIndex !== undefined && cutSet.has(cutAfterIndex);
+
+    return (
+      <div
+        key={`gap-${gapIndex}`}
+        onDragOver={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          handleContainerDragOver(e);
+          setActiveDragSource(detectDragSource(e));
+          setActiveGapIndex(gapIndex);
+        }}
+        onDrop={(e) => handleDropAtGap(e, gapIndex)}
+        className={`relative group/gap flex items-center justify-center transition-all ${
+          isDropTarget ? "py-2.5" : "py-1"
+        }`}
+      >
+        {isDropTarget ? (
+          <div className="w-full relative flex items-center">
+            <div className="w-2.5 h-2.5 rounded-full bg-sky-400 shadow-[0_0_8px_#38bdf8] shrink-0" />
+            <div className="flex-1 h-[3px] bg-sky-400 shadow-[0_0_10px_#38bdf8]" />
+            <div className="w-2.5 h-2.5 rounded-full bg-sky-400 shadow-[0_0_8px_#38bdf8] shrink-0" />
+            <span className="absolute left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-sky-500 text-slate-950 text-[10px] font-semibold whitespace-nowrap shadow-md">
+              {getGapLabel(gapIndex)}
+            </span>
+          </div>
+        ) : (
+          <div className="w-full flex items-center justify-center gap-1 min-h-4">
+            <div className="flex-1 h-px bg-transparent group-hover/gap:bg-sky-500/40 transition-colors" />
+            <button
+              onClick={() => onInsertAt(gapIndex)}
+              title={formatInterPageGapLabel(gapIndex, pages.length, "Insert file")}
+              className="opacity-0 group-hover/gap:opacity-100 focus:opacity-100 flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-slate-800 hover:bg-sky-600 text-slate-300 hover:text-white border border-slate-700 hover:border-sky-500 text-[10px] font-medium transition cursor-pointer shrink-0"
+            >
+              <Plus className="w-2.5 h-2.5" />
+              <span>Insert here</span>
+            </button>
+            {cutAfterIndex !== undefined && (
+              <button
+                onClick={() => onToggleCut(cutAfterIndex)}
+                title={hasCut ? "Remove split cut here" : "Cut / split PDF after this page"}
+                className={`flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-medium transition cursor-pointer shrink-0 ${
+                  hasCut
+                    ? "bg-amber-500/20 text-amber-300 border border-amber-500/50"
+                    : "opacity-0 group-hover/gap:opacity-100 text-slate-400 hover:text-amber-300 hover:bg-slate-800 border border-transparent hover:border-slate-700"
+                }`}
+              >
+                <Scissors className="w-2.5 h-2.5" />
+                <span>{hasCut ? "Split" : "Cut"}</span>
+              </button>
+            )}
+            <div className="flex-1 h-px bg-transparent group-hover/gap:bg-sky-500/40 transition-colors" />
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
-    <aside className="w-60 shrink-0 bg-slate-900/90 border-r border-slate-800 flex flex-col h-full select-none">
+    <aside className="w-64 shrink-0 bg-slate-900/90 border-r border-slate-800 flex flex-col h-full select-none">
       {/* Rail Header */}
       <div className="p-2.5 border-b border-slate-800 space-y-2">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-1.5">
           <span className="text-xs font-semibold text-slate-200">
             Pages ({pages.length})
           </span>
@@ -253,8 +251,121 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
                 </button>
               </>
             )}
+            <button
+              onClick={() => setShowInsertPanel((v) => !v)}
+              title="Insert PDF, Word doc, or image at exact page number"
+              className={`h-6 px-2 rounded text-[11px] font-medium flex items-center gap-1 transition cursor-pointer ${
+                showInsertPanel
+                  ? "bg-sky-600 text-white"
+                  : "bg-slate-800 hover:bg-slate-700 text-slate-200"
+              }`}
+            >
+              <FilePlus2 className="w-3 h-3" />
+              <span>Insert</span>
+            </button>
+            <button
+              onClick={onOpenPageGrid}
+              title="Open full-window Page Grid Organizer"
+              className="h-6 px-2 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-medium flex items-center gap-1 transition cursor-pointer"
+            >
+              <LayoutGrid className="w-3 h-3" />
+              <span>Grid</span>
+            </button>
           </div>
         </div>
+
+        {/* Direct "Move to Page #" Input Selector */}
+        {pages.length > 1 && (
+          <form
+            onSubmit={handleMoveSubmit}
+            className="p-1.5 rounded-lg bg-slate-950/70 border border-slate-800 space-y-1.5"
+          >
+            <div className="flex items-center justify-between text-[10px] text-slate-400">
+              <span>
+                {selectedCount > 1
+                  ? `Move ${selectedCount} selected pages`
+                  : `Move Page ${firstSelectedOneBased}`}
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => onMovePagesToPosition(targetIdsForMove, 1)}
+                  title="Move to First Page (Page 1)"
+                  className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white cursor-pointer"
+                >
+                  1st
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onMovePagesToPosition(targetIdsForMove, pages.length)}
+                  title={`Move to Last Page (Page ${pages.length})`}
+                  className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white cursor-pointer"
+                >
+                  End
+                </button>
+              </div>
+            </div>
+            <div className="flex items-center gap-1">
+              <span className="text-[11px] text-slate-400 shrink-0">to pg</span>
+              <input
+                ref={moveInputRef}
+                type="number"
+                min={1}
+                max={pages.length}
+                value={moveTargetInput}
+                onChange={(e) => setMoveTargetInput(e.target.value)}
+                placeholder={`1–${pages.length}`}
+                aria-label="Target page number"
+                className="flex-1 min-w-0 h-6 px-2 rounded bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-sky-500"
+              />
+              <button
+                type="submit"
+                disabled={!moveTargetInput.trim()}
+                className="h-6 px-2.5 rounded bg-sky-600 hover:bg-sky-500 disabled:opacity-40 disabled:pointer-events-none text-white text-[11px] font-medium flex items-center gap-1 cursor-pointer shrink-0"
+              >
+                <span>Move</span>
+                <ArrowRight className="w-3 h-3" />
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Insert File at Exact Page # Form */}
+        {showInsertPanel && (
+          <form
+            onSubmit={handleInsertByNumberSubmit}
+            className="p-2 rounded-lg bg-slate-950/70 border border-sky-500/30 space-y-1.5"
+          >
+            <div className="text-[10px] font-medium text-sky-300">
+              Insert PDF, Word Doc, or Photo
+            </div>
+            <div className="flex items-center gap-1">
+              <select
+                value={insertMode}
+                onChange={(e) => setInsertMode(e.target.value as "after" | "before")}
+                className="h-6 px-1.5 rounded bg-slate-900 border border-slate-700 text-[11px] text-slate-100"
+              >
+                <option value="after">After</option>
+                <option value="before">Before</option>
+              </select>
+              <span className="text-[11px] text-slate-400">Pg</span>
+              <input
+                type="number"
+                min={1}
+                max={pages.length}
+                value={insertPageInput}
+                onChange={(e) => setInsertPageInput(e.target.value)}
+                className="w-14 h-6 px-1.5 text-center rounded bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-sky-500"
+              />
+              <button
+                type="submit"
+                className="flex-1 h-6 px-2 rounded bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-medium cursor-pointer truncate"
+              >
+                Choose File…
+              </button>
+            </div>
+          </form>
+        )}
 
         {(selectedCount > 0 || cutAfterIndices.length > 0) && (
           <div className="flex flex-col gap-1.5">
@@ -280,100 +391,195 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
         )}
       </div>
 
-      {/* Thumbnails List */}
-      <div className="flex-1 overflow-y-auto p-2 space-y-1">
-        {pages.map((page, index) => {
-          const hasCut = cutSet.has(index);
-          return (
-            <React.Fragment key={page.id}>
-              <ThumbnailItem
-                page={page}
-                index={index}
-                sources={sources}
-                isActive={index === currentPageIndex}
-                isSelected={selectedPageIds.has(page.id)}
-                onSelect={onSelectPage}
-                onReplacePage={onReplacePage}
-                onInsertAfter={onInsertAfter}
-                onRotatePage={(id) => onRotatePages(new Set([id]))}
-                onDeletePage={(id) => onDeletePages(new Set([id]))}
-                onDragStart={(idx) => setDragFrom(idx)}
-                onDragOver={(e, idx) => {
-                  e.preventDefault();
-                  if (e.dataTransfer.types.includes(EGAN_TAB_DRAG_MIME)) {
-                    setTabDragOver(idx);
-                  } else {
-                    setDragOver(idx);
-                  }
-                }}
-                onDrop={(e, idx) => {
-                  const droppedTabId = e.dataTransfer.getData(EGAN_TAB_DRAG_MIME);
-                  if (droppedTabId) {
+      {/* Thumbnails List with Edge Auto-Scroll */}
+      <div className="relative flex-1 min-h-0 flex flex-col">
+        {scrollEdge === "top" && (
+          <div className="pointer-events-none absolute top-0 inset-x-0 h-8 z-20 bg-gradient-to-b from-sky-500/25 to-transparent" />
+        )}
+        {scrollEdge === "bottom" && (
+          <div className="pointer-events-none absolute bottom-0 inset-x-0 h-8 z-20 bg-gradient-to-t from-sky-500/25 to-transparent" />
+        )}
+
+        <div
+          ref={scrollListRef}
+          onDragOver={(e) => {
+            e.preventDefault();
+            handleContainerDragOver(e);
+            setActiveDragSource(detectDragSource(e));
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+              setActiveGapIndex(null);
+              stopAutoScroll();
+            }
+          }}
+          onDrop={(e) => {
+            const fallbackGap = activeGapIndex ?? pages.length;
+            handleDropAtGap(e, fallbackGap);
+          }}
+          className="flex-1 overflow-y-auto px-2 py-1"
+        >
+          {renderGapSlot(0)}
+
+          {pages.map((page, index) => {
+            const isActive = index === currentPageIndex;
+            const isSelected = selectedPageIds.has(page.id);
+            const isBeingDragged = draggingIds?.has(page.id) ?? false;
+
+            return (
+              <React.Fragment key={page.id}>
+                <div
+                  draggable
+                  onDragStart={(e) => {
+                    const nextDragSet = selectedPageIds.has(page.id)
+                      ? new Set(selectedPageIds)
+                      : new Set([page.id]);
+                    setDraggingIds(nextDragSet);
+                    setActiveDragSource("pages");
+                    e.dataTransfer.effectAllowed = "copyMove";
+                    e.dataTransfer.setData("text/plain", `page-${index + 1}`);
+                  }}
+                  onDragEnd={clearDragState}
+                  onDragOver={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    onDropTabAfterIndex?.(droppedTabId, idx);
-                  } else if (dragFrom !== null && dragFrom !== idx) {
-                    onReorderPages(dragFrom, idx);
-                  }
-                  setDragFrom(null);
-                  setDragOver(null);
-                  setTabDragOver(null);
-                }}
-                isDragOver={tabDragOver === index || (dragOver === index && dragFrom !== index)}
-                dragOverLabel={tabDragOver === index ? "Insert tab below" : undefined}
-                onContextMenu={(e, idx) => {
-                  e.preventDefault();
-                  setContextMenu({ x: e.clientX, y: e.clientY, index: idx, pageId: page.id });
-                }}
-              />
+                    handleContainerDragOver(e);
+                    setActiveDragSource(detectDragSource(e));
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const gap = e.clientY < rect.top + rect.height / 2 ? index : index + 1;
+                    setActiveGapIndex(gap);
+                  }}
+                  onDrop={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const gap = e.clientY < rect.top + rect.height / 2 ? index : index + 1;
+                    handleDropAtGap(e, gap);
+                  }}
+                  onClick={(e) => onSelectPage(index, e)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setContextMenu({ x: e.clientX, y: e.clientY, index, pageId: page.id });
+                  }}
+                  className={`group relative rounded-xl p-2 transition cursor-pointer border ${
+                    isBeingDragged
+                      ? "opacity-45 border-dashed border-sky-400 bg-sky-500/10"
+                      : isSelected
+                        ? "border-sky-500 bg-sky-500/15 ring-1 ring-sky-500/40"
+                        : isActive
+                          ? "border-slate-500 bg-slate-800/80"
+                          : "border-transparent hover:border-slate-700 hover:bg-slate-800/40"
+                  }`}
+                >
+                  <PageThumbnailCanvas page={page} sources={sources} targetWidthPx={220} />
 
-              {/* Scissors Cut Toggle Between Pages */}
-              {index < pages.length - 1 && (
-                <div className="flex items-center justify-center py-0.5 group/cut">
-                  <button
-                    onClick={() => onToggleCut(index)}
-                    title={hasCut ? "Remove split cut here" : "Cut / split PDF after this page"}
-                    className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium transition cursor-pointer ${
-                      hasCut
-                        ? "bg-amber-500/20 text-amber-300 border border-amber-500/50 w-full justify-center"
-                        : "opacity-0 group-hover/cut:opacity-100 text-slate-400 hover:text-amber-300 hover:bg-slate-800"
-                    }`}
+                  {/* Hover quick-action strip */}
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="opacity-0 group-hover:opacity-100 transition-opacity absolute top-3 right-3 flex items-center gap-1 bg-slate-950/90 backdrop-blur border border-slate-700 rounded-lg p-1 shadow-lg"
                   >
-                    <Scissors className="w-3 h-3" />
-                    <span>{hasCut ? "Split Here" : "Cut"}</span>
-                  </button>
+                    <button
+                      onClick={() => onReplacePage(index)}
+                      title="Replace this page (PDF or scanned image)"
+                      className="p-1 rounded hover:bg-sky-600 text-slate-200 hover:text-white cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => onInsertAt(index + 1)}
+                      title="Insert PDF or image after this page"
+                      className="p-1 rounded hover:bg-slate-700 text-slate-200 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => onRotatePages(new Set([page.id]))}
+                      title="Rotate 90° clockwise"
+                      className="p-1 rounded hover:bg-slate-700 text-slate-200 cursor-pointer"
+                    >
+                      <RotateCw className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => onDeletePages(new Set([page.id]))}
+                      title="Delete page"
+                      className="p-1 rounded hover:bg-rose-600 text-slate-200 hover:text-white cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="mt-1.5 flex items-center justify-between px-1">
+                    <span className="text-[11px] font-medium text-slate-300">
+                      Page {index + 1}
+                    </span>
+                    {page.enhancedImageBytes ? (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">
+                        Cleaned
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
-              )}
-            </React.Fragment>
-          );
-        })}
+
+                {renderGapSlot(index + 1, index < pages.length - 1 ? index : undefined)}
+              </React.Fragment>
+            );
+          })}
+        </div>
       </div>
 
       {/* Right-click Context Menu */}
       {contextMenu && (
         <div
           style={{ top: contextMenu.y, left: contextMenu.x }}
-          className="fixed z-50 w-52 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl py-1.5 text-xs text-slate-200"
+          className="fixed z-50 w-56 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl py-1.5 text-xs text-slate-200"
         >
+          {pages.length > 1 && (
+            <button
+              onClick={() => {
+                onSelectPage(contextMenu.index, {
+                  shiftKey: false,
+                  metaKey: false,
+                  ctrlKey: false,
+                } as React.MouseEvent);
+                setContextMenu(null);
+                window.setTimeout(() => {
+                  moveInputRef.current?.focus();
+                  moveInputRef.current?.select();
+                }, 20);
+              }}
+              className="w-full px-3 py-1.5 text-left hover:bg-sky-600 hover:text-white flex items-center gap-2 cursor-pointer"
+            >
+              <ArrowRight className="w-3.5 h-3.5" />
+              <span>Move Page {contextMenu.index + 1} to #…</span>
+            </button>
+          )}
           <button
             onClick={() => {
-              onReplacePage(contextMenu.index);
-              setContextMenu(null);
-            }}
-            className="w-full px-3 py-1.5 text-left hover:bg-sky-600 hover:text-white flex items-center gap-2 cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Replace Page (PDF/Scan)…</span>
-          </button>
-          <button
-            onClick={() => {
-              onInsertAfter(contextMenu.index);
+              onInsertAt(contextMenu.index);
               setContextMenu(null);
             }}
             className="w-full px-3 py-1.5 text-left hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Insert Pages After…</span>
+            <span>Insert File Before Page {contextMenu.index + 1}…</span>
+          </button>
+          <button
+            onClick={() => {
+              onInsertAt(contextMenu.index + 1);
+              setContextMenu(null);
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Insert File After Page {contextMenu.index + 1}…</span>
+          </button>
+          <button
+            onClick={() => {
+              onReplacePage(contextMenu.index);
+              setContextMenu(null);
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Replace Page (PDF/Scan)…</span>
           </button>
           <button
             onClick={() => {

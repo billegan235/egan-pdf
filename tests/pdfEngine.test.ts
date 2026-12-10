@@ -6,6 +6,8 @@ import {
   deletePagesByIds,
   insertPagesAt,
   loadPdfPages,
+  movePagesToGap,
+  movePagesToPosition,
   nextId,
   reorderPages,
   replacePageAt,
@@ -175,5 +177,36 @@ describe("pdfEngine", () => {
     const reloaded = await PDFDocument.load(outBytes);
     expect(reloaded.getPageCount()).toBe(1);
     expect(outBytes.byteLength).toBeGreaterThan(mainBytes.byteLength);
+  });
+
+  it("moves single and multi-page selections to exact 1-based positions and inter-page gaps", async () => {
+    const mainBytes = await makeTestPdf(5);
+    const mainId = nextId("src");
+    const pages = await loadPdfPages(mainId, mainBytes);
+    const ids = pages.map((p) => p.id);
+
+    // Move Page 1 to Page 5 (past end clamp still lands cleanly at Page 5)
+    const movedToEnd = movePagesToPosition(pages, new Set([ids[0]]), 110);
+    expect(movedToEnd.map((p) => p.id)).toEqual([ids[1], ids[2], ids[3], ids[4], ids[0]]);
+
+    // Move Page 5 to Page 1
+    const movedToFirst = movePagesToPosition(pages, new Set([ids[4]]), 1);
+    expect(movedToFirst.map((p) => p.id)).toEqual([ids[4], ids[0], ids[1], ids[2], ids[3]]);
+
+    // Move Page 2 to Page 4
+    const movedForward = movePagesToPosition(pages, new Set([ids[1]]), 4);
+    expect(movedForward.map((p) => p.id)).toEqual([ids[0], ids[2], ids[3], ids[1], ids[4]]);
+
+    // Move multi-page selection (Pages 1 & 2) to position 4 -> ends up after remaining [3, 4]
+    const movedBlock = movePagesToPosition(pages, new Set([ids[0], ids[1]]), 4);
+    expect(movedBlock.map((p) => p.id)).toEqual([ids[2], ids[3], ids[4], ids[0], ids[1]]);
+
+    // Move Page 1 into gap between Page 3 & 4 (gapIndex = 3)
+    const gapMiddle = movePagesToGap(pages, new Set([ids[0]]), 3);
+    expect(gapMiddle.map((p) => p.id)).toEqual([ids[1], ids[2], ids[0], ids[3], ids[4]]);
+
+    // Move Pages 4 & 5 to before Page 1 (gapIndex = 0)
+    const gapStart = movePagesToGap(pages, new Set([ids[3], ids[4]]), 0);
+    expect(gapStart.map((p) => p.id)).toEqual([ids[3], ids[4], ids[0], ids[1], ids[2]]);
   });
 });

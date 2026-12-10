@@ -9,6 +9,7 @@ import type {
 } from "../electron/types";
 import { ContinuousViewer } from "./components/ContinuousViewer";
 import { EncompassDrawer } from "./components/EncompassDrawer";
+import { PageGridView } from "./components/PageGridView";
 import { SaveToEfolderModal } from "./components/SaveToEfolderModal";
 import { ScanCleanupModal } from "./components/ScanCleanupModal";
 import { SideBySideModal } from "./components/SideBySideModal";
@@ -30,10 +31,12 @@ import {
   buildPdfBytes,
   createImagePageRef,
   deletePagesByIds,
+  formatInterPageGapLabel,
   insertPagesAt,
   loadPdfPages,
+  movePagesToGap,
+  movePagesToPosition,
   nextId,
-  reorderPages,
   replacePageAt,
   rotatePagesByIds,
   splitPdfByCutIndices,
@@ -95,6 +98,7 @@ export function App() {
   // Shared workspace UI tools & modals
   const lastClickedIndexRef = useRef<number | null>(null);
   const [showAnnotateBar, setShowAnnotateBar] = useState(true);
+  const [showPageGrid, setShowPageGrid] = useState(false);
   const [activeTool, setActiveTool] = useState<ActiveTool>("select");
   const [flattenOnSave, setFlattenOnSave] = useState(false);
 
@@ -172,7 +176,7 @@ export function App() {
       nextPages: PageRef[],
       nextCuts?: number[],
       extraSources?: SourceAsset[],
-      extra?: Partial<Pick<DocumentTab, "selectedPageIds" | "showThumbnails">>
+      extra?: Partial<Pick<DocumentTab, "selectedPageIds" | "showThumbnails" | "currentPage">>
     ) => {
       updateActiveTab((tab) => {
         const nextSources = extraSources?.length
@@ -266,6 +270,8 @@ export function App() {
           setScrollToPageSignal({ pageNumber: jumpPage, seq: Date.now() });
         }, 30);
       }
+    } else {
+      setShowPageGrid(false);
     }
   }, []);
 
@@ -640,8 +646,8 @@ export function App() {
     [pages, assetsToPages, commitSnapshot, notify]
   );
 
-  const handleInsertAfter = useCallback(
-    async (afterIndex: number) => {
+  const handleInsertAt = useCallback(
+    async (insertIndex: number) => {
       if (!window.clearPdf) return;
       const files = await window.clearPdf.openPageSourceDialog(true);
       if (files.length === 0) return;
@@ -654,11 +660,23 @@ export function App() {
       }));
       const inserted = await assetsToPages(newAssets);
       if (inserted.length === 0) return;
-      const updated = insertPagesAt(pages, afterIndex + 1, inserted);
+      const clampedIdx = Math.max(0, Math.min(insertIndex, pages.length));
+      const updated = insertPagesAt(pages, clampedIdx, inserted);
       commitSnapshot(updated, undefined, newAssets);
-      notify(`Inserted ${inserted.length} page(s) after Page ${afterIndex + 1}`);
+      const locationText =
+        clampedIdx === 0
+          ? "before Page 1"
+          : clampedIdx >= pages.length
+            ? "at end of document"
+            : `between Page ${clampedIdx} & ${clampedIdx + 1}`;
+      notify(`Inserted ${inserted.length} page(s) ${locationText} (⌘Z to undo)`);
     },
     [pages, assetsToPages, commitSnapshot, notify]
+  );
+
+  const handleInsertAfter = useCallback(
+    (afterIndex: number) => void handleInsertAt(afterIndex + 1),
+    [handleInsertAt]
   );
 
   const handleRotatePages = useCallback(
@@ -684,26 +702,55 @@ export function App() {
     [pages, cutAfterIndices, commitSnapshot, notify]
   );
 
-  const handleReorderPages = useCallback(
-    (fromIndex: number, toIndex: number) => {
-      commitSnapshot(reorderPages(pages, fromIndex, toIndex));
+  const applyMovedPageOrder = useCallback(
+    (nextPages: PageRef[], idsMoved: Set<string>) => {
+      if (
+        nextPages.length === pages.length &&
+        nextPages.every((p, idx) => p.id === pages[idx]?.id)
+      ) {
+        return;
+      }
+      const firstMovedIdx = nextPages.findIndex((p) => idsMoved.has(p.id));
+      const newOneBasedPos = firstMovedIdx >= 0 ? firstMovedIdx + 1 : currentPage;
+      commitSnapshot(nextPages, undefined, undefined, { currentPage: newOneBasedPos });
+      setScrollToPageSignal({ pageNumber: newOneBasedPos, seq: Date.now() });
+      notify(
+        `Moved ${idsMoved.size > 1 ? `${idsMoved.size} pages` : "page"} to Page ${newOneBasedPos} (⌘Z to undo)`
+      );
     },
-    [pages, commitSnapshot]
+    [pages, currentPage, commitSnapshot, notify]
   );
 
-  const handleDropTabAfterIndex = useCallback(
-    (sourceTabId: string, afterIndex: number) => {
+  const handleMovePagesToPosition = useCallback(
+    (ids: Set<string>, targetOneBasedPos: number) => {
+      applyMovedPageOrder(movePagesToPosition(pages, ids, targetOneBasedPos), ids);
+    },
+    [pages, applyMovedPageOrder]
+  );
+
+  const handleMovePagesToGap = useCallback(
+    (ids: Set<string>, gapIndex: number) => {
+      applyMovedPageOrder(movePagesToGap(pages, ids, gapIndex), ids);
+    },
+    [pages, applyMovedPageOrder]
+  );
+
+  const handleDropTabAtGap = useCallback(
+    (sourceTabId: string, gapIndex: number) => {
       const sourceTab = tabsRef.current.find((t) => t.id === sourceTabId);
       const targetTab = tabsRef.current.find((t) => t.id === activeTabIdRef.current);
       if (!sourceTab || !targetTab || sourceTab.id === targetTab.id) return;
       const { clonedSources, clonedPages } = cloneTabPagesForInsert(sourceTab);
       if (clonedPages.length === 0) return;
-      const updated = insertPagesAt(targetTab.pages, afterIndex + 1, clonedPages);
+      const clampedGap = Math.max(0, Math.min(gapIndex, targetTab.pages.length));
+      const updated = insertPagesAt(targetTab.pages, clampedGap, clonedPages);
       commitSnapshot(updated, undefined, clonedSources, { showThumbnails: true });
       notify(
-        `Inserted ${clonedPages.length} page(s) from ${sourceTab.documentName} after Page ${
-          afterIndex + 1
-        } (⌘Z to undo)`
+        `${formatInterPageGapLabel(
+          clampedGap,
+          targetTab.pages.length,
+          `Inserted ${clonedPages.length} page(s) from ${sourceTab.documentName}`
+        )} (⌘Z to undo)`
       );
     },
     [commitSnapshot, notify]
@@ -872,11 +919,15 @@ export function App() {
     handleInsertAfter,
   ]);
 
-  // Keyboard shortcuts for switching open tabs cleanly (⌘1..⌘9)
+  // Keyboard shortcuts for switching open tabs cleanly (⌘1..⌘9) and Esc closing Grid View
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
       const tag = (e.target as HTMLElement)?.tagName;
+      if (e.key === "Escape" && showPageGrid && tag !== "INPUT" && tag !== "TEXTAREA") {
+        setShowPageGrid(false);
+        return;
+      }
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
       if (tag === "INPUT" || tag === "TEXTAREA") return;
       const num = parseInt(e.key, 10);
       if (!Number.isNaN(num) && num >= 1 && num <= 9) {
@@ -889,7 +940,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleSelectTab]);
+  }, [handleSelectTab, showPageGrid]);
 
   // Thumbnail multi-select
   const handleSelectThumbnail = useCallback(
@@ -1029,6 +1080,47 @@ export function App() {
       }
     },
     [openPdfBytes, assetsToPages]
+  );
+
+  const handleDropFilesAtGap = useCallback(
+    async (fileList: FileList, gapIndex: number) => {
+      if (pages.length === 0) return;
+      const files = Array.from(fileList);
+      if (files.length === 0) return;
+      const needsConversion = files.some((f) => !f.name.toLowerCase().endsWith(".pdf"));
+      if (needsConversion) {
+        notify(`Converting ${files.length === 1 ? files[0].name : `${files.length} files`} to PDF…`);
+      }
+
+      const newAssets: SourceAsset[] = [];
+      for (const file of files) {
+        const buf = new Uint8Array(await file.arrayBuffer());
+        const converted = await convertRawToSource(file.name, buf);
+        if (!converted) continue;
+        newAssets.push({
+          id: nextId("src"),
+          kind: converted.kind,
+          name: converted.name,
+          bytes: converted.bytes,
+          mimeType: converted.mimeType,
+        });
+      }
+      if (newAssets.length === 0) return;
+
+      const inserted = await assetsToPages(newAssets);
+      if (inserted.length === 0) return;
+      const clampedGap = Math.max(0, Math.min(gapIndex, pages.length));
+      const updated = insertPagesAt(pages, clampedGap, inserted);
+      commitSnapshot(updated, undefined, newAssets);
+      notify(
+        `${formatInterPageGapLabel(
+          clampedGap,
+          pages.length,
+          `Inserted ${inserted.length} page(s)`
+        )} (⌘Z to undo)`
+      );
+    },
+    [pages, convertRawToSource, assetsToPages, commitSnapshot, notify]
   );
 
   // Drag & drop PDF / Word / HEIC / Image handling
@@ -1191,6 +1283,7 @@ export function App() {
         canUndo={undoStack.length > 0}
         canRedo={redoStack.length > 0}
         showThumbnails={showThumbnails}
+        showPageGrid={showPageGrid}
         showAnnotateBar={showAnnotateBar}
         showEncompass={showEncompass}
         encompassConnected={encompassConnected}
@@ -1222,9 +1315,11 @@ export function App() {
         }}
         onUndo={handleUndo}
         onRedo={handleRedo}
-        onToggleThumbnails={() =>
-          updateActiveTab((tab) => ({ ...tab, showThumbnails: !tab.showThumbnails }))
-        }
+        onToggleThumbnails={() => {
+          setShowPageGrid(false);
+          updateActiveTab((tab) => ({ ...tab, showThumbnails: !tab.showThumbnails }));
+        }}
+        onTogglePageGrid={() => setShowPageGrid((v) => !v)}
         onToggleAnnotateBar={() => {
           if (showAnnotateBar) setActiveTool("select");
           setShowAnnotateBar((v) => !v);
@@ -1427,60 +1522,103 @@ export function App() {
 
       {/* Main Workspace */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
-        {pages.length > 0 && showThumbnails && (
-          <ThumbnailRail
+        {pages.length > 0 && showPageGrid ? (
+          <PageGridView
             pages={pages}
             sources={sources}
             currentPageIndex={currentPage - 1}
             selectedPageIds={selectedPageIds}
             cutAfterIndices={cutAfterIndices}
             onSelectPage={handleSelectThumbnail}
+            onSelectAll={() =>
+              updateActiveTab((tab) => ({
+                ...tab,
+                selectedPageIds: new Set(tab.pages.map((p) => p.id)),
+              }))
+            }
+            onClearSelection={() =>
+              updateActiveTab((tab) => ({ ...tab, selectedPageIds: new Set() }))
+            }
             onReplacePage={handleReplacePageAt}
-            onInsertAfter={handleInsertAfter}
+            onInsertAt={handleInsertAt}
             onRotatePages={handleRotatePages}
             onDeletePages={handleDeletePages}
-            onReorderPages={handleReorderPages}
-            onDropTabAfterIndex={handleDropTabAfterIndex}
-            onToggleCut={handleToggleCut}
+            onMovePagesToPosition={handleMovePagesToPosition}
+            onMovePagesToGap={handleMovePagesToGap}
+            onDropFilesAtGap={(files, gapIndex) => void handleDropFilesAtGap(files, gapIndex)}
+            onDropTabAtGap={handleDropTabAtGap}
             onSplitNow={handleSplitNow}
             onExtractSelected={handleExtractSelected}
+            onJumpAndClose={(pg) => {
+              setShowPageGrid(false);
+              updateActiveTab((tab) => ({ ...tab, currentPage: pg }));
+              window.setTimeout(() => {
+                setScrollToPageSignal({ pageNumber: pg, seq: Date.now() });
+              }, 30);
+            }}
+            onClose={() => setShowPageGrid(false)}
           />
-        )}
+        ) : (
+          <>
+            {pages.length > 0 && showThumbnails && (
+              <ThumbnailRail
+                pages={pages}
+                sources={sources}
+                currentPageIndex={currentPage - 1}
+                selectedPageIds={selectedPageIds}
+                cutAfterIndices={cutAfterIndices}
+                onSelectPage={handleSelectThumbnail}
+                onReplacePage={handleReplacePageAt}
+                onInsertAt={handleInsertAt}
+                onRotatePages={handleRotatePages}
+                onDeletePages={handleDeletePages}
+                onMovePagesToPosition={handleMovePagesToPosition}
+                onMovePagesToGap={handleMovePagesToGap}
+                onDropFilesAtGap={(files, gapIndex) => void handleDropFilesAtGap(files, gapIndex)}
+                onDropTabAtGap={handleDropTabAtGap}
+                onToggleCut={handleToggleCut}
+                onSplitNow={handleSplitNow}
+                onExtractSelected={handleExtractSelected}
+                onOpenPageGrid={() => setShowPageGrid(true)}
+              />
+            )}
 
-        <ContinuousViewer
-          key={activeTab?.id ?? "empty"}
-          pages={pages}
-          sources={sources}
-          zoomMode={zoomMode}
-          customZoomScale={customZoomScale}
-          currentPageNumber={currentPage}
-          showAnnotateBar={showAnnotateBar}
-          activeTool={activeTool}
-          activeStamp={activeStamp}
-          flattenOnSave={flattenOnSave}
-          onSetActiveTool={setActiveTool}
-          onToggleFlattenOnSave={() => setFlattenOnSave((v) => !v)}
-          onOpenStampModal={() => setShowStampModal(true)}
-          onCurrentPageChange={(pg) =>
-            updateActiveTab((tab) =>
-              tab.currentPage === pg ? tab : { ...tab, currentPage: pg }
-            )
-          }
-          onAddAnnotation={handleAddAnnotation}
-          onUpdateAnnotation={handleUpdateAnnotation}
-          onDeleteAnnotation={handleDeleteAnnotation}
-          onOpenFile={handleOpenDialog}
-          onOpenEncompass={() => {
-            setEncompassTab("browse");
-            setShowEncompass(true);
-          }}
-          recentFiles={recentFiles}
-          onOpenRecent={handleOpenRecent}
-          onClearRecents={handleClearRecents}
-          onDroppedFiles={handleDroppedFiles}
-          onDroppedTab={handleDroppedTabOnCanvas}
-          scrollToPageSignal={scrollToPageSignal}
-        />
+            <ContinuousViewer
+              key={activeTab?.id ?? "empty"}
+              pages={pages}
+              sources={sources}
+              zoomMode={zoomMode}
+              customZoomScale={customZoomScale}
+              currentPageNumber={currentPage}
+              showAnnotateBar={showAnnotateBar}
+              activeTool={activeTool}
+              activeStamp={activeStamp}
+              flattenOnSave={flattenOnSave}
+              onSetActiveTool={setActiveTool}
+              onToggleFlattenOnSave={() => setFlattenOnSave((v) => !v)}
+              onOpenStampModal={() => setShowStampModal(true)}
+              onCurrentPageChange={(pg) =>
+                updateActiveTab((tab) =>
+                  tab.currentPage === pg ? tab : { ...tab, currentPage: pg }
+                )
+              }
+              onAddAnnotation={handleAddAnnotation}
+              onUpdateAnnotation={handleUpdateAnnotation}
+              onDeleteAnnotation={handleDeleteAnnotation}
+              onOpenFile={handleOpenDialog}
+              onOpenEncompass={() => {
+                setEncompassTab("browse");
+                setShowEncompass(true);
+              }}
+              recentFiles={recentFiles}
+              onOpenRecent={handleOpenRecent}
+              onClearRecents={handleClearRecents}
+              onDroppedFiles={handleDroppedFiles}
+              onDroppedTab={handleDroppedTabOnCanvas}
+              scrollToPageSignal={scrollToPageSignal}
+            />
+          </>
+        )}
 
         {showEncompass && (
           <EncompassDrawer
