@@ -33,10 +33,10 @@ describe("outlookLogic", () => {
     expect(url.searchParams.get("client_secret")).toBeNull();
   });
 
-  it("builds valid Microsoft Graph queries without mixing $search and $filter/$orderby", () => {
+  it("builds valid Microsoft Graph queries without triggering Exchange InefficientFilter", () => {
     const emptyRes = buildGraphMessagesQueryUrl("", 20);
     expect(emptyRes.usesSearch).toBe(false);
-    expect(emptyRes.url).toContain("%24filter=hasAttachments+eq+true");
+    expect(emptyRes.url).not.toContain("%24filter=");
     expect(emptyRes.url).toContain("%24orderby=receivedDateTime+desc");
 
     const keywordRes = buildGraphMessagesQueryUrl('Smith "contract" addendum', 15);

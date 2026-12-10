@@ -374,7 +374,31 @@ export async function searchOutlookAttachments(query: string): Promise<{
       }>;
     };
 
-    const messages = (msgJson.value || []).filter((m) => m.hasAttachments !== false);
+    let messages = (msgJson.value || []).filter((m) => m.hasAttachments === true);
+
+    // If the latest 50 emails had no attachments during an empty browse, fall back to KQL search across older mail
+    if (!usesSearch && messages.length === 0) {
+      const fallbackQs = new URLSearchParams({
+        $search: '"hasAttachments:true"',
+        $top: "25",
+        $select: "id,subject,from,receivedDateTime,hasAttachments,bodyPreview",
+      });
+      const fbRes = await fetch(
+        `https://graph.microsoft.com/v1.0/me/messages?${fallbackQs.toString()}`,
+        {
+          headers: {
+            Authorization: `Bearer ${auth.token}`,
+            ConsistencyLevel: "eventual",
+          },
+        }
+      );
+      if (fbRes.ok) {
+        const fbJson = (await fbRes.json()) as typeof msgJson;
+        messages = (fbJson.value || []).filter((m) => m.hasAttachments !== false);
+      }
+    }
+
+    messages = messages.slice(0, 20);
     const items: OutlookAttachmentItem[] = [];
 
     // Fetch attachments in batches of 5 to keep inbox searches snappy

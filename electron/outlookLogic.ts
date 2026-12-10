@@ -83,10 +83,11 @@ export function buildGraphMessagesQueryUrl(query: string, top = 25): {
   const cleaned = sanitizeGraphSearchQuery(query);
 
   if (!cleaned) {
+    // Do NOT combine $filter=hasAttachments eq true with $orderby=receivedDateTime desc
+    // because Exchange Online rejects that combination with 400 InefficientFilter.
     const qs = new URLSearchParams({
-      $filter: "hasAttachments eq true",
       $orderby: "receivedDateTime desc",
-      $top: String(clampedTop),
+      $top: String(Math.max(clampedTop, 50)),
       $select: select,
     });
     return {
