@@ -8,6 +8,7 @@ import {
 import { formatGeminiError, loadGenAiModule } from "./genAiLoader";
 import { searchLocalFilesWithAi } from "./localFileFinder";
 import { isPathWithinApprovedFolders } from "./localFileFinderLogic";
+import { searchOutlookAttachments } from "./outlookClient";
 import type { AiActionCall, AiDocumentContext, AiLiveEvent } from "./types";
 
 type LiveSessionHandle = Awaited<
@@ -191,6 +192,33 @@ export class AiLiveSessionManager {
                 reason: m.reason,
               })),
             },
+          });
+        } else if (name === "search_outlook_emails") {
+          const query = String(args.query ?? "").trim();
+          const res = await searchOutlookAttachments(query);
+          if (res.ok && res.items.length > 0) {
+            this.emit(win, {
+              type: "tool_call",
+              calls: [],
+              outlookAttachments: res.items,
+            });
+          }
+          mainHandledResponses.push({
+            id,
+            name,
+            response: res.ok
+              ? {
+                  ok: true,
+                  attachments: res.items.slice(0, 8).map((a) => ({
+                    messageId: a.messageId,
+                    attachmentId: a.attachmentId,
+                    filename: a.name,
+                    subject: a.subject,
+                    from: a.fromName,
+                    date: a.receivedDateTime.slice(0, 10),
+                  })),
+                }
+              : { ok: false, error: res.error || "Sign in with Microsoft 365 first." },
           });
         } else if (name === "open_local_file") {
           const filePath = String(args.filePath ?? "");

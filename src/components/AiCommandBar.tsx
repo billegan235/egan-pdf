@@ -1,10 +1,13 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
+  FilePlus2,
   FileSearch,
   FolderOpen,
+  Inbox,
   KeyRound,
   Loader2,
+  Mail,
   Mic,
   MicOff,
   Send,
@@ -13,7 +16,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import type { AiLocalFileMatch } from "../../electron/types";
+import type { AiLocalFileMatch, OutlookAttachmentItem } from "../../electron/types";
 
 export interface AiBarFeedEntry {
   id: string;
@@ -21,6 +24,7 @@ export interface AiBarFeedEntry {
   text: string;
   actionBadges?: string[];
   localFiles?: AiLocalFileMatch[];
+  outlookAttachments?: OutlookAttachmentItem[];
   isError?: boolean;
 }
 
@@ -38,7 +42,9 @@ interface AiCommandBarProps {
   onQuickAudit: () => void;
   onOpenScanCleanup: () => void;
   onOpenCompress: () => void;
+  onOpenEmailDraft: () => void;
   onOpenLocalFile: (filePath: string) => void;
+  onOpenOutlookAttachment: (item: OutlookAttachmentItem, insertIntoCurrent: boolean) => void;
   onToggleLiveVoice: () => void;
   onOpenSettings: () => void;
   onClose: () => void;
@@ -58,7 +64,9 @@ export const AiCommandBar: React.FC<AiCommandBarProps> = ({
   onQuickAudit,
   onOpenScanCleanup,
   onOpenCompress,
+  onOpenEmailDraft,
   onOpenLocalFile,
+  onOpenOutlookAttachment,
   onToggleLiveVoice,
   onOpenSettings,
   onClose,
@@ -180,6 +188,45 @@ export const AiCommandBar: React.FC<AiCommandBarProps> = ({
                   ))}
                 </div>
               )}
+
+              {entry.outlookAttachments && entry.outlookAttachments.length > 0 && (
+                <div className="mt-2 space-y-1.5">
+                  {entry.outlookAttachments.map((att) => (
+                    <div
+                      key={`${att.messageId}-${att.attachmentId}`}
+                      className="flex items-center justify-between gap-2 p-2 rounded-lg bg-slate-900 border border-slate-800"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-medium text-slate-100 truncate flex items-center gap-1">
+                          <Inbox className="w-3 h-3 text-sky-400 shrink-0" />
+                          <span className="truncate">{att.name}</span>
+                        </div>
+                        <div className="text-[10px] text-slate-400 truncate" title={att.subject}>
+                          {att.fromName} · {att.receivedDateTime.slice(0, 10)} · {att.subject}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          onClick={() => onOpenOutlookAttachment(att, false)}
+                          className="px-2 py-1 rounded-md bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <FolderOpen className="w-3 h-3" />
+                          <span>Open</span>
+                        </button>
+                        {hasDocument && (
+                          <button
+                            onClick={() => onOpenOutlookAttachment(att, true)}
+                            className="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <FilePlus2 className="w-3 h-3 text-emerald-400" />
+                            <span>+Insert</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           ))}
           <div ref={feedEndRef} />
@@ -246,6 +293,16 @@ export const AiCommandBar: React.FC<AiCommandBarProps> = ({
         </button>
         <button
           onClick={() => {
+            setInput("Search my email for ");
+            inputRef.current?.focus();
+          }}
+          className="px-2 py-0.5 rounded-full bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-[11px] font-medium text-slate-200 inline-flex items-center gap-1 cursor-pointer"
+        >
+          <Inbox className="w-3 h-3 text-sky-400" />
+          <span>Find Email</span>
+        </button>
+        <button
+          onClick={() => {
             setInput("Find file: ");
             inputRef.current?.focus();
           }}
@@ -253,6 +310,14 @@ export const AiCommandBar: React.FC<AiCommandBarProps> = ({
         >
           <FileSearch className="w-3 h-3 text-sky-400" />
           <span>Find File</span>
+        </button>
+        <button
+          onClick={onOpenEmailDraft}
+          disabled={!hasDocument}
+          className="px-2 py-0.5 rounded-full bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700/80 text-[11px] font-medium text-slate-200 inline-flex items-center gap-1 cursor-pointer"
+        >
+          <Mail className="w-3 h-3 text-sky-400" />
+          <span>Draft Email</span>
         </button>
         <button
           onClick={onOpenScanCleanup}

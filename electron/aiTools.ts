@@ -186,6 +186,66 @@ export const EGAN_PDF_TOOLS: EganToolSpec[] = [
       required: ["filePath"],
     },
   },
+  {
+    name: "search_outlook_emails",
+    description:
+      "Search the user's Microsoft 365 Outlook inbox and attachments by borrower name, contract, addendum, sender, or date to check whether a document was received and return downloadable attachments.",
+    parameters: {
+      type: "object",
+      properties: {
+        query: {
+          type: "string",
+          description: "Keywords to search Outlook emails and attachments (e.g. 'Smith addendum' or 'contract').",
+        },
+      },
+      required: ["query"],
+    },
+  },
+  {
+    name: "open_outlook_attachment",
+    description:
+      "Download an attachment returned by search_outlook_emails and open it as a new Egan PDF tab or insert it into the active PDF.",
+    parameters: {
+      type: "object",
+      properties: {
+        messageId: { type: "string", description: "Microsoft Graph messageId." },
+        attachmentId: { type: "string", description: "Microsoft Graph attachmentId." },
+        filename: { type: "string", description: "Attachment filename." },
+        insertIntoCurrent: {
+          type: "boolean",
+          description: "Set true to insert pages after the current page; false opens a new tab.",
+        },
+      },
+      required: ["messageId", "attachmentId", "filename"],
+    },
+  },
+  {
+    name: "draft_email",
+    description:
+      "Draft an email ready to review and send in Outlook (Draft-Only — never auto-sends), with the current final PDF attached by default.",
+    parameters: {
+      type: "object",
+      properties: {
+        to: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional recipient email addresses or names.",
+        },
+        cc: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional CC email addresses.",
+        },
+        subject: { type: "string", description: "Clear email subject line." },
+        body: { type: "string", description: "Polite, ready-to-send email message body." },
+        attachCurrentPdf: {
+          type: "boolean",
+          description: "Attach the active PDF document (default true).",
+        },
+      },
+      required: ["subject", "body"],
+    },
+  },
 ];
 
 export function buildInteractionsTools(enableWebSearch: boolean): Array<Record<string, unknown>> {
@@ -257,6 +317,31 @@ export const SIGNATURE_AUDIT_RESPONSE_SCHEMA = {
   required: ["summary", "clean", "findings"],
 };
 
+export const EMAIL_DRAFT_RESPONSE_SCHEMA = {
+  type: "object",
+  properties: {
+    to: {
+      type: "array",
+      items: { type: "string" },
+      description: "Recipient email addresses if explicitly given in instructions, otherwise empty array.",
+    },
+    cc: {
+      type: "array",
+      items: { type: "string" },
+      description: "CC email addresses if explicitly given, otherwise empty array.",
+    },
+    subject: {
+      type: "string",
+      description: "Clear, concise subject line for the borrower/closing email.",
+    },
+    body: {
+      type: "string",
+      description: "Complete polite email body ready for the user to review before sending.",
+    },
+  },
+  required: ["to", "cc", "subject", "body"],
+};
+
 function formatContextBlock(ctx: AiDocumentContext): string {
   if (!ctx.hasDocument) {
     return `No PDF is currently open in the active tab. Open tabs: ${ctx.openTabNames.join(", ") || "none"}.`;
@@ -314,12 +399,17 @@ export function shouldAttachDocumentBytes(prompt: string, docContext: AiDocument
   const lower = prompt.toLowerCase();
   const uiOnlyVerbs =
     /\b(move|reorder|swap|delete|remove page|rotate|jump to|go to page|grid view)\b/;
-  const localFileSearchIntent =
-    /\b(find|locate|search|look for|open)\b.*\b(file|folder|downloads|desktop|documents|paystub|w-?2|tax|statement)\b/;
+  const emailOrSearchIntent =
+    /\b(outlook|inbox|did i get|received|find|locate|search|look for|draft an email|email this|send email)\b/;
+  const explicitEmailSummaryIntent =
+    /\b(summarize|summary|based on the doc|from this pdf|from this document)\b/;
   const docContentKeywords =
     /\b(summar|read|explain|audit|check|sign|initial|date|borrower|co-borrower|notary|loan|rate|apr|closing|disclosure|title|deed|note|blank|ssn|social security|account|redact|find on page|what does|what is|which page|who|how much|fee|cash to close|payoff)\b/;
+  if (emailOrSearchIntent.test(lower) && !explicitEmailSummaryIntent.test(lower)) {
+    return false;
+  }
   if (docContentKeywords.test(lower)) return true;
-  if (uiOnlyVerbs.test(lower) || localFileSearchIntent.test(lower)) return false;
+  if (uiOnlyVerbs.test(lower)) return false;
   // Default to attaching for general questions about the active document
   return true;
 }

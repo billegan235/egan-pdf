@@ -7,6 +7,8 @@ import type {
   AiStatus,
   EncompassLoanSummary,
   OpenFileResult,
+  OutlookAttachmentItem,
+  OutlookStatus,
   PageSourceFileResult,
   RecentFileEntry,
   SavedStamp,
@@ -16,7 +18,9 @@ import { shouldAttachDocumentBytes } from "../electron/aiTools";
 import { AiCommandBar, type AiBarFeedEntry } from "./components/AiCommandBar";
 import { AiSettingsModal } from "./components/AiSettingsModal";
 import { ContinuousViewer } from "./components/ContinuousViewer";
+import { EmailDraftModal, type EmailDraftInitialValues } from "./components/EmailDraftModal";
 import { EncompassDrawer } from "./components/EncompassDrawer";
+import { OutlookDrawer } from "./components/OutlookDrawer";
 import { PageGridView } from "./components/PageGridView";
 import { SaveToEfolderModal } from "./components/SaveToEfolderModal";
 import { ScanCleanupModal } from "./components/ScanCleanupModal";
@@ -128,6 +132,15 @@ export function App() {
   const [showEncompass, setShowEncompass] = useState(false);
   const [encompassTab, setEncompassTab] = useState<"browse" | "save" | "settings">("browse");
   const [encompassConnected, setEncompassConnected] = useState(false);
+  const [showOutlookDrawer, setShowOutlookDrawer] = useState(false);
+  const [outlookStatus, setOutlookStatus] = useState<OutlookStatus>({
+    connected: false,
+    tenantId: "",
+    clientId: "",
+    usingCustomApp: false,
+  });
+  const [showEmailDraftModal, setShowEmailDraftModal] = useState(false);
+  const [emailDraftInitial, setEmailDraftInitial] = useState<EmailDraftInitialValues | null>(null);
   const [showSaveToEfolderModal, setShowSaveToEfolderModal] = useState(false);
   const [lastEncompassLoan, setLastEncompassLoan] = useState<EncompassLoanSummary | null>(null);
   const [pendingCompressedUploadBytes, setPendingCompressedUploadBytes] =
@@ -429,17 +442,22 @@ export function App() {
     (async () => {
       if (!window.clearPdf) return;
       try {
-        const [loadedStamps, encStatus, loadedRecents, loadedAiStatus] = await Promise.all([
-          window.clearPdf.loadStamps(),
-          window.clearPdf.encompass.getStatus(),
-          window.clearPdf.recents?.list ? window.clearPdf.recents.list() : Promise.resolve([]),
-          window.clearPdf.ai?.getStatus ? window.clearPdf.ai.getStatus() : Promise.resolve(null),
-        ]);
+        const [loadedStamps, encStatus, loadedRecents, loadedAiStatus, loadedOutlookStatus] =
+          await Promise.all([
+            window.clearPdf.loadStamps(),
+            window.clearPdf.encompass.getStatus(),
+            window.clearPdf.recents?.list ? window.clearPdf.recents.list() : Promise.resolve([]),
+            window.clearPdf.ai?.getStatus ? window.clearPdf.ai.getStatus() : Promise.resolve(null),
+            window.clearPdf.outlook?.getStatus
+              ? window.clearPdf.outlook.getStatus()
+              : Promise.resolve(null),
+          ]);
         setStamps(loadedStamps);
         if (loadedStamps.length > 0) setActiveStampId(loadedStamps[0].id);
         setEncompassConnected(encStatus.configured);
         setRecentFiles(loadedRecents);
         if (loadedAiStatus) setAiStatus(loadedAiStatus);
+        if (loadedOutlookStatus) setOutlookStatus(loadedOutlookStatus);
       } catch {
         // Still allow PDFs to open even if local settings failed to load
       } finally {
@@ -719,6 +737,73 @@ export function App() {
           await openSourceAsTab(loaded, null);
           return { ok: true, summary: `Opened ${loaded.name} in new tab` };
         }
+        case "open_outlook_attachment": {
+          const messageId = String(action.args.messageId || "");
+          const attachmentId = String(action.args.attachmentId || "");
+          const filename = String(action.args.filename || "attachment.pdf");
+          const insertIntoCurrent = Boolean(action.args.insertIntoCurrent);
+          if (!messageId || !attachmentId || !window.clearPdf?.outlook) {
+            return { ok: false, summary: "Missing Outlook attachment ID." };
+          }
+          const downloaded = await window.clearPdf.outlook.downloadAttachment(
+            messageId,
+            attachmentId,
+            filename
+          );
+          if (!downloaded.ok || !downloaded.file) {
+            return { ok: false, summary: downloaded.error || `Could not download ${filename}.` };
+          }
+          if (insertIntoCurrent && tab && tab.pages.length > 0) {
+            const newAsset: SourceAsset = {
+              id: nextId("src"),
+              kind: downloaded.file.kind,
+              name: downloaded.file.name,
+              bytes: downloaded.file.bytes,
+              mimeType: downloaded.file.mimeType,
+            };
+            let insertedPages: PageRef[];
+            if (newAsset.kind === "pdf") {
+              try {
+                insertedPages = await loadPdfPages(newAsset.id, newAsset.bytes);
+              } catch {
+                insertedPages = await loadPdfPagesFallback(newAsset.id, newAsset.bytes);
+              }
+            } else {
+              insertedPages = [createImagePageRef(newAsset.id)];
+            }
+            const updatedPages = insertPagesAt(tab.pages, tab.currentPage, insertedPages);
+            updateTabById(tab.id, (cur) => ({
+              ...cur,
+              sources: new Map(cur.sources).set(newAsset.id, newAsset),
+              undoStack: [
+                ...cur.undoStack.slice(-39),
+                { pages: cur.pages, cutAfterIndices: cur.cutAfterIndices },
+              ],
+              redoStack: [],
+              pages: updatedPages,
+              isDirty: true,
+            }));
+            return {
+              ok: true,
+              summary: `Inserted ${downloaded.file.name} after Page ${tab.currentPage} (⌘Z to undo)`,
+            };
+          }
+          await openSourceAsTab(downloaded.file, null);
+          return { ok: true, summary: `Opened ${downloaded.file.name} from Outlook` };
+        }
+        case "draft_email": {
+          const to = Array.isArray(action.args.to) ? action.args.to.map(String).filter(Boolean) : [];
+          const cc = Array.isArray(action.args.cc) ? action.args.cc.map(String).filter(Boolean) : [];
+          const subject = String(
+            action.args.subject || (tab?.documentName ? tab.documentName.replace(/\.pdf$/i, "") : "Closing Documents")
+          );
+          const body = String(action.args.body || "");
+          const attachCurrentPdf =
+            action.args.attachCurrentPdf === undefined ? Boolean(tab && tab.pages.length > 0) : Boolean(action.args.attachCurrentPdf);
+          setEmailDraftInitial({ to, cc, subject, body, attachCurrentPdf });
+          setShowEmailDraftModal(true);
+          return { ok: true, summary: "Opened email draft preview" };
+        }
         default:
           return { ok: false, summary: `Unknown action: ${action.name}` };
       }
@@ -795,6 +880,7 @@ export function App() {
             text: replyText,
             actionBadges: badges.length > 0 ? badges : undefined,
             localFiles: res.localFiles,
+            outlookAttachments: res.outlookAttachments,
           },
         ]);
       } catch (err) {
@@ -908,6 +994,17 @@ export function App() {
                 role: "assistant",
                 text: `Found ${evt.localFiles!.length} matching local file(s):`,
                 localFiles: evt.localFiles,
+              },
+            ]);
+          }
+          if (evt.outlookAttachments && evt.outlookAttachments.length > 0) {
+            setAiEntries((prev) => [
+              ...prev,
+              {
+                id: nextId("ai"),
+                role: "assistant",
+                text: `Found ${evt.outlookAttachments!.length} matching Outlook email attachment(s):`,
+                outlookAttachments: evt.outlookAttachments,
               },
             ]);
           }
@@ -1041,26 +1138,50 @@ export function App() {
     }
   }, [flattenOnSave, updateTabById, notify]);
 
-  const handleEmail = useCallback(async () => {
+  const handleEmail = useCallback(() => {
     const tab = activeTabIdRef.current
       ? tabsRef.current.find((t) => t.id === activeTabIdRef.current)
       : null;
-    if (!window.clearPdf || !tab || tab.pages.length === 0) return;
-    try {
-      const bytes = await buildPdfBytes(tab.sources, tab.pages, {
-        flatten: flattenOnSave,
-        rasterizeRedactedPage: (p) => rasterizePageForRedactionOrExport(tab.sources, p, 2.0),
-      });
-      const res = await window.clearPdf.emailPdf(tab.documentName, bytes);
-      if (res.ok) {
-        notify("Prepared PDF for email.");
-      } else if (res.error) {
-        notify(res.error, true);
+    if (!tab || tab.pages.length === 0) return;
+    setEmailDraftInitial(null);
+    setShowEmailDraftModal(true);
+  }, []);
+
+  const handleOpenOutlookAttachment = useCallback(
+    async (item: OutlookAttachmentItem, insertIntoCurrent: boolean) => {
+      if (!window.clearPdf?.outlook) return;
+      const res = await window.clearPdf.outlook.downloadAttachment(
+        item.messageId,
+        item.attachmentId,
+        item.name
+      );
+      if (!res.ok || !res.file) {
+        notify(res.error || `Could not open ${item.name}`, true);
+        return;
       }
-    } catch (err) {
-      notify(err instanceof Error ? err.message : "Email failed", true);
-    }
-  }, [flattenOnSave, notify]);
+      if (insertIntoCurrent && pages.length > 0) {
+        const asset: SourceAsset = {
+          id: nextId("src"),
+          kind: res.file.kind,
+          name: res.file.name,
+          bytes: res.file.bytes,
+          mimeType: res.file.mimeType,
+        };
+        const insertedPages =
+          asset.kind === "pdf"
+            ? await loadPdfPages(asset.id, asset.bytes).catch(() =>
+                loadPdfPagesFallback(asset.id, asset.bytes)
+              )
+            : [createImagePageRef(asset.id)];
+        commitSnapshot(insertPagesAt(pages, currentPage, insertedPages), undefined, [asset]);
+        notify(`Inserted ${res.file.name} after Page ${currentPage} (⌘Z to undo)`);
+      } else {
+        await openSourceAsTab(res.file, null);
+        notify(`Opened ${res.file.name} from Outlook`);
+      }
+    },
+    [pages, currentPage, commitSnapshot, openSourceAsTab, notify]
+  );
 
   const handlePopOutTab = useCallback(
     async (tabId: string) => {
@@ -1335,10 +1456,16 @@ export function App() {
           }
           break;
         case "toggle-encompass":
+          setShowOutlookDrawer(false);
           setEncompassTab("browse");
           setShowEncompass((v) => !v);
           break;
+        case "toggle-outlook":
+          setShowEncompass(false);
+          setShowOutlookDrawer((v) => !v);
+          break;
         case "encompass-settings":
+          setShowOutlookDrawer(false);
           setEncompassTab("settings");
           setShowEncompass(true);
           break;
@@ -1839,6 +1966,7 @@ export function App() {
           setShowAssembleModal(true);
         }}
         onToggleEncompass={() => {
+          setShowOutlookDrawer(false);
           setEncompassTab("browse");
           setPendingCompressedUploadBytes(null);
           setShowEncompass((v) => !v);
@@ -1848,6 +1976,12 @@ export function App() {
           setShowSaveToEfolderModal(true);
         }}
         onEmail={handleEmail}
+        showOutlook={showOutlookDrawer}
+        outlookConnected={outlookStatus.connected}
+        onToggleOutlook={() => {
+          setShowEncompass(false);
+          setShowOutlookDrawer((v) => !v);
+        }}
         aiConfigured={aiStatus.configured}
         showAiBar={showAiBar}
         liveVoiceActive={liveStatus === "connecting" || liveStatus === "connected"}
@@ -2170,6 +2304,32 @@ export function App() {
             }}
           />
         )}
+
+        {showOutlookDrawer && (
+          <OutlookDrawer
+            status={outlookStatus}
+            hasOpenDocument={pages.length > 0}
+            onStatusChange={setOutlookStatus}
+            onOpenAttachment={async (file) => {
+              await openSourceAsTab(file, null);
+              notify(`Opened ${file.name} from Outlook`);
+            }}
+            onInsertAttachment={async (file) => {
+              const asset: SourceAsset = {
+                id: nextId("src"),
+                kind: file.kind,
+                name: file.name,
+                bytes: file.bytes,
+                mimeType: file.mimeType,
+              };
+              const insertedPages = await assetsToPages([asset]);
+              if (insertedPages.length === 0) return;
+              commitSnapshot(insertPagesAt(pages, currentPage, insertedPages), undefined, [asset]);
+              notify(`Inserted ${file.name} after Page ${currentPage} (⌘Z to undo)`);
+            }}
+            onClose={() => setShowOutlookDrawer(false)}
+          />
+        )}
       </div>
 
       {/* Modals */}
@@ -2290,8 +2450,12 @@ export function App() {
         onQuickAudit={() => void runSignatureAuditFlow(false)}
         onOpenScanCleanup={() => setShowScanCleanupModal(true)}
         onOpenCompress={() => setShowCompressModal(true)}
+        onOpenEmailDraft={handleEmail}
         onOpenLocalFile={(filePath) => {
           void executeAiAction({ id: nextId("open"), name: "open_local_file", args: { filePath } });
+        }}
+        onOpenOutlookAttachment={(att, insertIntoCurrent) => {
+          void handleOpenOutlookAttachment(att, insertIntoCurrent);
         }}
         onToggleLiveVoice={() => void handleToggleLiveVoice()}
         onOpenSettings={() => setShowAiSettingsModal(true)}
@@ -2315,6 +2479,27 @@ export function App() {
           status={aiStatus}
           onStatusUpdated={setAiStatus}
           onClose={() => setShowAiSettingsModal(false)}
+        />
+      )}
+
+      {showEmailDraftModal && pages.length > 0 && (
+        <EmailDraftModal
+          documentName={documentName}
+          totalPages={pages.length}
+          aiConfigured={aiStatus.configured}
+          outlookConnected={outlookStatus.connected}
+          outlookEmail={outlookStatus.email}
+          initial={emailDraftInitial}
+          onBuildPdfBytes={() => buildCurrentPdfBytes()}
+          onOpenAiSettings={() => {
+            setShowEmailDraftModal(false);
+            setShowAiSettingsModal(true);
+          }}
+          onNotify={notify}
+          onClose={() => {
+            setShowEmailDraftModal(false);
+            setEmailDraftInitial(null);
+          }}
         />
       )}
 

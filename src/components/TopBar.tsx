@@ -4,6 +4,7 @@ import {
   ChevronDown,
   FilePlus2,
   FolderOpen,
+  Inbox,
   Layers,
   LayoutGrid,
   Mail,
@@ -61,6 +62,9 @@ interface TopBarProps {
   onToggleEncompass: () => void;
   onOpenSaveEncompass: () => void;
   onEmail: () => void;
+  showOutlook: boolean;
+  outlookConnected: boolean;
+  onToggleOutlook: () => void;
   aiConfigured: boolean;
   showAiBar: boolean;
   liveVoiceActive: boolean;
@@ -108,6 +112,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleEncompass,
   onOpenSaveEncompass,
   onEmail,
+  showOutlook,
+  outlookConnected,
+  onToggleOutlook,
   aiConfigured,
   showAiBar,
   liveVoiceActive,
@@ -336,6 +343,26 @@ export const TopBar: React.FC<TopBarProps> = ({
             <Building2 className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden lg:inline">Encompass</span>
           </button>
+
+          {!hasDocument && (
+            <button
+              onClick={onToggleOutlook}
+              title="Search Outlook Email Attachments & Pull PDFs (⌘⇧M)"
+              className={`h-8 px-2.5 flex items-center gap-1.5 rounded-md border text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
+                showOutlook
+                  ? "bg-sky-600 border-sky-500 text-white"
+                  : "bg-slate-800/90 hover:bg-slate-700/90 border-slate-700/70 text-slate-200"
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  outlookConnected ? "bg-emerald-400" : "bg-slate-500"
+                }`}
+              />
+              <Inbox className="w-3.5 h-3.5 shrink-0" />
+              <span>Outlook</span>
+            </button>
+          )}
         </div>
 
         {/* Center: Navigation, Zoom & Undo */}
@@ -465,8 +492,8 @@ export const TopBar: React.FC<TopBarProps> = ({
               ref={toolsButtonRef}
               onClick={() => toggleAnchoredMenu("tools", toolsButtonRef.current, 256)}
               aria-expanded={openMenu === "tools"}
-              title="Assemble, Clean Up Scans, Compress PDF, Email"
-              className={`h-8 px-2.5 flex items-center gap-1.5 rounded-md border text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
+              title="Assemble, Clean Up Scans, Compress PDF"
+              className={`h-8 px-2 flex items-center gap-1.5 rounded-md border text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
                 openMenu === "tools"
                   ? "bg-sky-600 border-sky-500 text-white"
                   : "bg-slate-800/90 hover:bg-slate-700/90 border-slate-700/70 text-slate-200"
@@ -476,6 +503,34 @@ export const TopBar: React.FC<TopBarProps> = ({
               <span>Tools</span>
               <ChevronDown className="w-3.5 h-3.5 shrink-0" />
             </button>
+
+            <div className="h-8 flex items-center rounded-md bg-slate-800/90 border border-slate-700/70 overflow-hidden divide-x divide-slate-700/70 shrink-0">
+              <button
+                onClick={onEmail}
+                title="Draft Email with Final PDF Attached"
+                className="h-full px-2 flex items-center gap-1.5 hover:bg-slate-700/90 text-slate-100 text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer"
+              >
+                <Mail className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <span>Email</span>
+              </button>
+              <button
+                onClick={onToggleOutlook}
+                title="Search Outlook Email Attachments (⌘⇧M)"
+                aria-label="Outlook Inbox Attachments"
+                className={`h-full px-2 flex items-center gap-1 transition cursor-pointer ${
+                  showOutlook
+                    ? "bg-sky-600 text-white"
+                    : "hover:bg-slate-700/90 text-slate-200"
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    outlookConnected ? "bg-emerald-400" : "bg-slate-500"
+                  }`}
+                />
+                <Inbox className="w-3.5 h-3.5 shrink-0" />
+              </button>
+            </div>
           </div>
         ) : (
           <div className="w-16 shrink-0" />

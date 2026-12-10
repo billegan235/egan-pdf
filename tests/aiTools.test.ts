@@ -27,6 +27,9 @@ describe("aiTools", () => {
     const withoutWeb = buildInteractionsTools(false);
     expect(withoutWeb.some((t) => t.type === "google_search")).toBe(false);
     expect(withoutWeb.some((t) => t.name === "move_pages")).toBe(true);
+    expect(withoutWeb.some((t) => t.name === "search_outlook_emails")).toBe(true);
+    expect(withoutWeb.some((t) => t.name === "open_outlook_attachment")).toBe(true);
+    expect(withoutWeb.some((t) => t.name === "draft_email")).toBe(true);
 
     const withWeb = buildInteractionsTools(true);
     expect(withWeb.some((t) => t.type === "google_search")).toBe(true);
@@ -34,6 +37,8 @@ describe("aiTools", () => {
     const liveDecls = buildLiveFunctionDeclarations();
     expect(liveDecls.every((d) => d.behavior === "NON_BLOCKING")).toBe(true);
     expect(liveDecls.some((d) => d.name === "run_signature_audit")).toBe(true);
+    expect(liveDecls.some((d) => d.name === "search_outlook_emails")).toBe(true);
+    expect(liveDecls.some((d) => d.name === "draft_email")).toBe(true);
   });
 
   it("extracts text and function calls from interaction.steps schema", () => {
@@ -106,6 +111,12 @@ describe("aiTools", () => {
   it("attaches PDF bytes for content questions but skips for pure UI/local file commands", () => {
     expect(shouldAttachDocumentBytes("Move page 19 to 32", sampleCtx)).toBe(false);
     expect(shouldAttachDocumentBytes("Find John Smith paystub", sampleCtx)).toBe(false);
+    expect(shouldAttachDocumentBytes("Did I get the Smith addendum in my email?", sampleCtx)).toBe(
+      false
+    );
+    expect(shouldAttachDocumentBytes("Draft an email to Sarah asking her to sign", sampleCtx)).toBe(
+      false
+    );
     expect(shouldAttachDocumentBytes("Summarize this closing disclosure", sampleCtx)).toBe(true);
     expect(shouldAttachDocumentBytes("Check which page has a missing borrower signature", sampleCtx)).toBe(true);
     expect(

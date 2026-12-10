@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { loadAiSettings, loadStoredGeminiApiKey } from "./aiStore";
 import {
+  EMAIL_DRAFT_RESPONSE_SCHEMA,
   GEMINI_MODEL,
   SIGNATURE_AUDIT_RESPONSE_SCHEMA,
   buildAuditPrompt,
@@ -14,6 +15,7 @@ import {
 import { formatGeminiError, loadGenAiModule } from "./genAiLoader";
 import { searchLocalFilesWithAi } from "./localFileFinder";
 import { isPathWithinApprovedFolders } from "./localFileFinderLogic";
+import { searchOutlookAttachments } from "./outlookClient";
 import type {
   AiActionCall,
   AiAuditResult,
@@ -21,6 +23,7 @@ import type {
   AiCommandResponse,
   AiDocumentContext,
   AiLocalFileMatch,
+  OutlookAttachmentItem,
 } from "./types";
 
 const INLINE_PDF_BYTE_LIMIT = 14 * 1024 * 1024;
@@ -247,8 +250,10 @@ export async function runAiCommand(payload: {
 
     const { replyText, actions } = extractInteractionResult(interaction);
 
-    // Handle local search right in main process & validate any file opens against allowlist
+    // Handle local search and Outlook email search right in main process
     let localFiles: AiLocalFileMatch[] | undefined;
+    let outlookAttachments: OutlookAttachmentItem[] | undefined;
+    let outlookSearchNotice = "";
     const filteredActions: AiActionCall[] = [];
 
     for (const action of actions) {
@@ -256,6 +261,16 @@ export async function runAiCommand(payload: {
         const query = String(action.args.query ?? payload.prompt).trim();
         const found = await searchLocalFilesWithAi(query, settings.searchFolders, apiKey);
         localFiles = found.matches;
+      } else if (action.name === "search_outlook_emails") {
+        const query = String(action.args.query ?? payload.prompt).trim();
+        const res = await searchOutlookAttachments(query);
+        if (!res.ok) {
+          outlookSearchNotice =
+            res.error ||
+            "Sign in with Microsoft 365 first (click Outlook in the top bar) to search email attachments.";
+        } else {
+          outlookAttachments = res.items;
+        }
       } else if (action.name === "open_local_file") {
         const filePath = String(action.args.filePath ?? "");
         if (isPathWithinApprovedFolders(filePath, settings.searchFolders)) {
@@ -267,7 +282,38 @@ export async function runAiCommand(payload: {
     }
 
     let finalReply = replyText;
-    if (!finalReply && localFiles) {
+    if (outlookSearchNotice) {
+      finalReply = outlookSearchNotice;
+    } else if (outlookAttachments) {
+      if (outlookAttachments.length === 0) {
+        finalReply =
+          "I checked your Outlook inbox and didn't find any emails with matching document attachments.";
+      } else {
+        try {
+          const listing = outlookAttachments
+            .slice(0, 10)
+            .map(
+              (a, i) =>
+                `[${i + 1}] "${a.name}" | Subject: "${a.subject}" | From: ${a.fromName} <${a.fromEmail}> | Date: ${a.receivedDateTime.slice(0, 10)}`
+            )
+            .join("\n");
+          const followUp = await ai.interactions.create({
+            model: GEMINI_MODEL,
+            store: false,
+            input: `The user asked: "${payload.prompt}"\n\nHere are the matching Outlook email attachments found:\n${listing}\n\nAnswer the user concisely in 1-2 plain-English sentences confirming who sent what and when, and remind them they can click Open or + Insert on any attachment below.`,
+          });
+          const summaryRes = extractInteractionResult(followUp);
+          if (summaryRes.replyText) {
+            finalReply = summaryRes.replyText;
+          }
+        } catch {
+          // Keep clean fallback text below
+        }
+        if (!finalReply) {
+          finalReply = `Found ${outlookAttachments.length} matching Outlook attachment${outlookAttachments.length === 1 ? "" : "s"}:`;
+        }
+      }
+    } else if (!finalReply && localFiles) {
       finalReply =
         localFiles.length > 0
           ? `Found ${localFiles.length} matching file${localFiles.length === 1 ? "" : "s"} in your approved folders:`
@@ -279,6 +325,7 @@ export async function runAiCommand(payload: {
       replyText: finalReply,
       actions: filteredActions,
       ...(localFiles ? { localFiles } : {}),
+      ...(outlookAttachments ? { outlookAttachments } : {}),
     };
   } catch (err) {
     return {
@@ -291,5 +338,67 @@ export async function runAiCommand(payload: {
     if (prepared) {
       await prepared.cleanup().catch(() => {});
     }
+  }
+}
+
+export async function draftEmailWithAi(payload: {
+  instructions: string;
+  documentName?: string;
+  currentSummary?: string;
+}): Promise<{
+  ok: boolean;
+  to?: string[];
+  cc?: string[];
+  subject?: string;
+  body?: string;
+  error?: string;
+}> {
+  const apiKey = loadStoredGeminiApiKey();
+  if (!apiKey) {
+    return { ok: false, error: "Add your Gemini API key in AI Settings first." };
+  }
+
+  try {
+    const { GoogleGenAI } = await loadGenAiModule();
+    const ai = new GoogleGenAI({ apiKey });
+    const prompt = [
+      "Write a crisp, professional mortgage/business email draft based on the user's instructions.",
+      payload.documentName ? `Attached document filename: "${payload.documentName}"` : "",
+      payload.currentSummary ? `Context: ${payload.currentSummary}` : "",
+      `User instructions: ${payload.instructions}`,
+      "Do NOT invent recipient email addresses that weren't mentioned; leave 'to' and 'cc' empty unless addresses were stated.",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const interaction = await ai.interactions.create({
+      model: GEMINI_MODEL,
+      store: false,
+      input: prompt,
+      response_format: {
+        type: "text",
+        mime_type: "application/json",
+        schema: EMAIL_DRAFT_RESPONSE_SCHEMA,
+      },
+    } as never);
+
+    const extracted = extractInteractionResult(interaction);
+    const raw = extracted.replyText || (interaction as { output_text?: string }).output_text || "";
+    const parsed = JSON.parse(raw) as {
+      to?: unknown[];
+      cc?: unknown[];
+      subject?: string;
+      body?: string;
+    };
+
+    return {
+      ok: true,
+      to: Array.isArray(parsed.to) ? parsed.to.map(String).filter(Boolean) : [],
+      cc: Array.isArray(parsed.cc) ? parsed.cc.map(String).filter(Boolean) : [],
+      subject: String(parsed.subject || payload.documentName || "Closing Documents"),
+      body: String(parsed.body || ""),
+    };
+  } catch (err) {
+    return { ok: false, error: formatGeminiError(err) };
   }
 }

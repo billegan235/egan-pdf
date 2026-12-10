@@ -154,6 +154,46 @@ export interface AiLocalFileMatch {
   reason: string;
 }
 
+export interface OutlookStatus {
+  connected: boolean;
+  email?: string;
+  displayName?: string;
+  tenantId: string;
+  clientId: string;
+  usingCustomApp: boolean;
+}
+
+export interface OutlookAttachmentItem {
+  messageId: string;
+  attachmentId: string;
+  name: string;
+  contentType: string;
+  sizeBytes: number;
+  subject: string;
+  fromName: string;
+  fromEmail: string;
+  receivedDateTime: string;
+  preview: string;
+}
+
+export interface OutlookDraftPayload {
+  to: string[];
+  cc?: string[];
+  subject: string;
+  body: string;
+  filename?: string;
+  bytes?: Uint8Array;
+  target?: "auto" | "desktop" | "cloud";
+}
+
+export interface OutlookDraftResult {
+  ok: boolean;
+  mode?: "graph" | "desktop-outlook" | "apple-mail" | "folder";
+  webLink?: string;
+  message?: string;
+  error?: string;
+}
+
 export interface AiActionCall {
   id: string;
   name: string;
@@ -180,6 +220,7 @@ export interface AiCommandResponse {
   replyText: string;
   actions: AiActionCall[];
   localFiles?: AiLocalFileMatch[];
+  outlookAttachments?: OutlookAttachmentItem[];
   error?: string;
 }
 
@@ -190,7 +231,12 @@ export type AiLiveEvent =
   | { type: "output_transcript"; text: string }
   | { type: "interrupted" }
   | { type: "turn_complete" }
-  | { type: "tool_call"; calls: AiActionCall[]; localFiles?: AiLocalFileMatch[] }
+  | {
+      type: "tool_call";
+      calls: AiActionCall[];
+      localFiles?: AiLocalFileMatch[];
+      outlookAttachments?: OutlookAttachmentItem[];
+    }
   | { type: "error"; message: string };
 
 export interface ClearPdfBridge {
@@ -297,5 +343,36 @@ export interface ClearPdfBridge {
     ) => void;
     liveStop: () => Promise<void>;
     onLiveEvent: (cb: (event: AiLiveEvent) => void) => () => void;
+  };
+  outlook: {
+    getStatus: () => Promise<OutlookStatus>;
+    signIn: (overrides?: {
+      tenantId?: string;
+      clientId?: string;
+    }) => Promise<{ ok: boolean; status?: OutlookStatus; error?: string; setupHint?: string }>;
+    signOut: () => Promise<OutlookStatus>;
+    searchAttachments: (query: string) => Promise<{
+      ok: boolean;
+      items: OutlookAttachmentItem[];
+      error?: string;
+    }>;
+    downloadAttachment: (
+      messageId: string,
+      attachmentId: string,
+      filename: string
+    ) => Promise<{ ok: boolean; file?: PageSourceFileResult; error?: string }>;
+    createDraft: (payload: OutlookDraftPayload) => Promise<OutlookDraftResult>;
+    draftEmailWithAi: (payload: {
+      instructions: string;
+      documentName?: string;
+      currentSummary?: string;
+    }) => Promise<{
+      ok: boolean;
+      to?: string[];
+      cc?: string[];
+      subject?: string;
+      body?: string;
+      error?: string;
+    }>;
   };
 }

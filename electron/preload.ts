@@ -8,6 +8,7 @@ import type {
   EncompassCredentials,
   EncompassUploadPayload,
   OpenFileResult,
+  OutlookDraftPayload,
   RecentFileEntry,
   SavedStamp,
   UpdateStatus,
@@ -147,6 +148,23 @@ const bridge: ClearPdfBridge = {
       ipcRenderer.on("ai:live-event", handler);
       return () => ipcRenderer.removeListener("ai:live-event", handler);
     },
+  },
+
+  outlook: {
+    getStatus: () => ipcRenderer.invoke("outlook:get-status"),
+    signIn: (overrides?: { tenantId?: string; clientId?: string }) =>
+      ipcRenderer.invoke("outlook:sign-in", overrides),
+    signOut: () => ipcRenderer.invoke("outlook:sign-out"),
+    searchAttachments: (query: string) => ipcRenderer.invoke("outlook:search-attachments", query),
+    downloadAttachment: (messageId: string, attachmentId: string, filename: string) =>
+      ipcRenderer.invoke("outlook:download-attachment", { messageId, attachmentId, filename }),
+    createDraft: (payload: OutlookDraftPayload) =>
+      ipcRenderer.invoke("outlook:create-draft", payload),
+    draftEmailWithAi: (payload: {
+      instructions: string;
+      documentName?: string;
+      currentSummary?: string;
+    }) => ipcRenderer.invoke("outlook:draft-with-ai", payload),
   },
 };
 

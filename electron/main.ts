@@ -1,10 +1,8 @@
-import { execFile } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell } from "electron";
 import { AiLiveSessionManager } from "./aiLiveSession";
-import { runAiCommand, runSignatureAudit, testGeminiConnection } from "./aiService";
+import { draftEmailWithAi, runAiCommand, runSignatureAudit, testGeminiConnection } from "./aiService";
 import {
   clearStoredGeminiApiKey,
   getAiStatus,
@@ -20,6 +18,13 @@ import {
   saveStoredEncompassCredentials,
 } from "./encompassStore";
 import { searchLocalFilesWithAi } from "./localFileFinder";
+import {
+  createOutlookDraft,
+  downloadOutlookAttachment,
+  searchOutlookAttachments,
+  signInWithMicrosoft,
+} from "./outlookClient";
+import { clearOutlookTokens, getOutlookStatus } from "./outlookStore";
 import {
   MAX_RECENT_FILES,
   formatRecentFolder,
@@ -42,6 +47,7 @@ import type {
   EncompassCredentials,
   EncompassUploadPayload,
   OpenFileResult,
+  OutlookDraftPayload,
   PageSourceFileResult,
   RecentFileEntry,
   SavedStamp,
@@ -323,6 +329,11 @@ function buildAppMenu(): void {
           label: "Browse Encompass eFolder…",
           accelerator: "CmdOrCtrl+E",
           click: () => sendMenuCommand("toggle-encompass"),
+        },
+        {
+          label: "Browse Outlook Email Attachments…",
+          accelerator: "CmdOrCtrl+Shift+M",
+          click: () => sendMenuCommand("toggle-outlook"),
         },
         { type: "separator" },
         {
@@ -818,33 +829,15 @@ function registerIpcHandlers(): void {
   ipcMain.handle(
     "file:email-pdf",
     async (_event, payload: { filename: string; bytes: Uint8Array }) => {
-      try {
-        const safeName = path.basename(payload.filename || "document.pdf").replace(/[/\\?%*:|"<>]/g, "-");
-        const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "eganpdf-mail-"));
-        const tempFile = path.join(tempDir, safeName.endsWith(".pdf") ? safeName : `${safeName}.pdf`);
-        fs.writeFileSync(tempFile, Buffer.from(payload.bytes));
-
-        if (process.platform === "darwin") {
-          await new Promise<void>((resolve, reject) => {
-            execFile("open", ["-a", "Mail", tempFile], (err) => {
-              if (err) {
-                // Fallback to default mail/viewer handler if Apple Mail isn't configured
-                shell.showItemInFolder(tempFile);
-                reject(err);
-              } else {
-                resolve();
-              }
-            });
-          });
-          return { ok: true };
-        }
-
-        // On Windows/Linux, reveal the ready-to-attach file in Explorer/File Manager
-        shell.showItemInFolder(tempFile);
-        return { ok: true };
-      } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) };
-      }
+      const stem = path.basename(payload.filename || "document.pdf").replace(/\.pdf$/i, "");
+      return createOutlookDraft({
+        to: [],
+        subject: stem,
+        body: "",
+        filename: payload.filename,
+        bytes: payload.bytes,
+        target: "auto",
+      });
     }
   );
 
@@ -1050,4 +1043,40 @@ function registerIpcHandlers(): void {
     const win = BrowserWindow.fromWebContents(event.sender);
     if (win) await aiLiveManager.stop(win.id);
   });
+
+  // Microsoft 365 Outlook IPC handlers
+  ipcMain.handle("outlook:get-status", async () => getOutlookStatus());
+
+  ipcMain.handle(
+    "outlook:sign-in",
+    async (_event, overrides?: { tenantId?: string; clientId?: string }) =>
+      signInWithMicrosoft(overrides)
+  );
+
+  ipcMain.handle("outlook:sign-out", async () => {
+    clearOutlookTokens();
+    return getOutlookStatus();
+  });
+
+  ipcMain.handle("outlook:search-attachments", async (_event, query: string) =>
+    searchOutlookAttachments(query || "")
+  );
+
+  ipcMain.handle(
+    "outlook:download-attachment",
+    async (_event, args: { messageId: string; attachmentId: string; filename: string }) =>
+      downloadOutlookAttachment(args.messageId, args.attachmentId, args.filename)
+  );
+
+  ipcMain.handle("outlook:create-draft", async (_event, payload: OutlookDraftPayload) =>
+    createOutlookDraft(payload)
+  );
+
+  ipcMain.handle(
+    "outlook:draft-with-ai",
+    async (
+      _event,
+      payload: { instructions: string; documentName?: string; currentSummary?: string }
+    ) => draftEmailWithAi(payload)
+  );
 }
