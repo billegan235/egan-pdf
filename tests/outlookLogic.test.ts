@@ -20,7 +20,7 @@ describe("outlookLogic", () => {
       buildOutlookAuthorizeUrl({
         tenantId: DEFAULT_ENTRA_TENANT_ID,
         clientId: DEFAULT_ENTRA_CLIENT_ID,
-        redirectUri: "http://localhost:54321/callback",
+        redirectUri: "http://localhost:54321",
         state: pair.state,
         codeChallenge: pair.codeChallenge,
       })
@@ -28,6 +28,7 @@ describe("outlookLogic", () => {
     expect(url.hostname).toBe("login.microsoftonline.com");
     expect(url.pathname).toContain(DEFAULT_ENTRA_TENANT_ID);
     expect(url.searchParams.get("client_id")).toBe(DEFAULT_ENTRA_CLIENT_ID);
+    expect(url.searchParams.get("redirect_uri")).toBe("http://localhost:54321");
     expect(url.searchParams.get("code_challenge_method")).toBe("S256");
     expect(url.searchParams.get("client_secret")).toBeNull();
   });

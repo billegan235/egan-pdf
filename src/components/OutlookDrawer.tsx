@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronRight,
+  ExternalLink,
   FilePlus2,
   FolderOpen,
   Inbox,
@@ -227,8 +228,21 @@ export const OutlookDrawer: React.FC<OutlookDrawerProps> = ({
                 <span>{error}</span>
               </div>
               {setupHint && (
-                <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-700 text-[11px] text-slate-300 leading-relaxed">
-                  <strong className="text-sky-300">One-time team setup note:</strong> {setupHint}
+                <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-700 text-[11px] text-slate-300 leading-relaxed space-y-2">
+                  <div>
+                    <strong className="text-sky-300">One-time team setup note:</strong> {setupHint}
+                  </div>
+                  <a
+                    href={`https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationMenuBlade/~/Authentication/appId/${encodeURIComponent(
+                      showAdvanced && customClientId.trim() ? customClientId.trim() : status.clientId
+                    )}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/40 text-sky-300 font-medium transition"
+                  >
+                    <span>Open Entra Authentication Settings</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
                 </div>
               )}
             </div>

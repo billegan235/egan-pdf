@@ -101,7 +101,7 @@ async function waitForLoopbackCallback(
     const server = http.createServer((req, res) => {
       try {
         const reqUrl = new URL(req.url || "/", "http://localhost");
-        if (reqUrl.pathname !== "/callback") {
+        if (reqUrl.pathname !== "/" && reqUrl.pathname !== "/callback") {
           res.writeHead(404);
           res.end("Not found");
           return;
@@ -149,7 +149,7 @@ async function waitForLoopbackCallback(
         fail(new Error("Could not open local sign-in callback port."));
         return;
       }
-      const redirectUri = `http://localhost:${address.port}/callback`;
+      const redirectUri = `http://localhost:${address.port}`;
       timer = setTimeout(() => {
         fail(new Error("Microsoft sign-in timed out after 3 minutes."));
       }, 180_000);
