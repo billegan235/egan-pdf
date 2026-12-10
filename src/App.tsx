@@ -3,6 +3,7 @@ import type {
   EncompassLoanSummary,
   OpenFileResult,
   PageSourceFileResult,
+  RecentFileEntry,
   SavedStamp,
   UpdateStatus,
 } from "../electron/types";
@@ -97,9 +98,10 @@ export function App() {
   const [activeTool, setActiveTool] = useState<ActiveTool>("select");
   const [flattenOnSave, setFlattenOnSave] = useState(false);
 
-  // Saved local stamps & signatures
+  // Saved local stamps & signatures + recent files
   const [stamps, setStamps] = useState<SavedStamp[]>([]);
   const [activeStampId, setActiveStampId] = useState<string | null>(null);
+  const [recentFiles, setRecentFiles] = useState<RecentFileEntry[]>([]);
 
   // Modals & Drawers
   const [showStampModal, setShowStampModal] = useState(false);
@@ -387,19 +389,27 @@ export function App() {
     (async () => {
       if (!window.clearPdf) return;
       try {
-        const [loadedStamps, encStatus] = await Promise.all([
+        const [loadedStamps, encStatus, loadedRecents] = await Promise.all([
           window.clearPdf.loadStamps(),
           window.clearPdf.encompass.getStatus(),
+          window.clearPdf.recents?.list ? window.clearPdf.recents.list() : Promise.resolve([]),
         ]);
         setStamps(loadedStamps);
         if (loadedStamps.length > 0) setActiveStampId(loadedStamps[0].id);
         setEncompassConnected(encStatus.configured);
+        setRecentFiles(loadedRecents);
       } catch {
         // Still allow PDFs to open even if local settings failed to load
       } finally {
         window.clearPdf.signalRendererReady();
       }
     })();
+  }, []);
+
+  // Listen for live recent-files updates (e.g. from Save / Finder / another window)
+  useEffect(() => {
+    if (!window.clearPdf?.recents?.onUpdated) return;
+    return window.clearPdf.recents.onUpdated(setRecentFiles);
   }, []);
 
   // Listen for OS double-clicked / external opened files
@@ -459,6 +469,25 @@ export function App() {
       await openSourceAsTab(f, null);
     }
   }, [openSourceAsTab]);
+
+  const handleOpenRecent = useCallback(
+    async (filePath: string) => {
+      if (!window.clearPdf?.recents) return;
+      const res = await window.clearPdf.recents.open(filePath);
+      if (res.ok && res.file) {
+        await openSourceAsTab(res.file, null);
+      } else {
+        notify(res.error || "Could not open recent file.", true);
+      }
+    },
+    [openSourceAsTab, notify]
+  );
+
+  const handleClearRecents = useCallback(async () => {
+    if (!window.clearPdf?.recents) return;
+    await window.clearPdf.recents.clear();
+    notify("Cleared recent files");
+  }, [notify]);
 
   const handleSave = useCallback(async () => {
     const tab = activeTabIdRef.current
@@ -962,82 +991,27 @@ export function App() {
     [notify]
   );
 
-  // Drag & drop PDF / Word / HEIC / Image handling
-  const handleDroppedFiles = useCallback(
-    async (fileList: FileList) => {
-      const files = Array.from(fileList);
-      if (files.length === 0) return;
-
-      const needsConversion = files.some((f) => !f.name.toLowerCase().endsWith(".pdf"));
-      if (needsConversion) {
-        notify(`Converting ${files.length === 1 ? files[0].name : `${files.length} files`} to PDF…`);
-      }
-
-      const newAssets: SourceAsset[] = [];
-      for (const file of files) {
-        const buf = new Uint8Array(await file.arrayBuffer());
-        const converted = await convertRawToSource(file.name, buf);
-        if (!converted) continue;
-        newAssets.push({
-          id: nextId("src"),
-          kind: converted.kind,
-          name: converted.name,
-          bytes: converted.bytes,
-          mimeType: converted.mimeType,
-        });
-      }
-      if (newAssets.length === 0) return;
-
-      if (tabsRef.current.length === 0) {
-        const pdfAssets = newAssets.filter((a) => a.kind === "pdf");
-        const imgAssets = newAssets.filter((a) => a.kind === "image");
-        for (const pdf of pdfAssets) {
-          await openPdfBytes(pdf.bytes, pdf.name, null, null);
-        }
-        if (imgAssets.length > 0) {
-          const allPages = await assetsToPages(imgAssets);
-          const map = new Map<string, SourceAsset>();
-          for (const a of imgAssets) map.set(a.id, a);
-          const newTab = createDocumentTab({
-            id: nextId("tab"),
-            sources: map,
-            pages: allPages,
-            documentName: imgAssets[0].name.replace(/\.[^.]+$/, "") + ".pdf",
-            documentPath: null,
-            activeLoan: null,
-            isDirty: true,
-          });
-          const nextState = upsertOpenedTab(tabsRef.current, newTab);
-          tabsRef.current = nextState.tabs;
-          activeTabIdRef.current = nextState.activeTabId;
-          setTabs(nextState.tabs);
-          setActiveTabId(nextState.activeTabId);
-        }
-      } else {
-        setPendingDropTab(null);
-        setPendingDropAssets(newAssets);
-      }
-    },
-    [convertRawToSource, notify, openPdfBytes, assetsToPages]
-  );
-
-  const resolvePendingDrop = async (
-    mode: "open" | "replace" | "insert-after" | "append" | "cancel"
-  ) => {
-    const dropped = pendingDropAssets;
-    setPendingDropAssets(null);
-    if (!dropped || mode === "cancel") return;
-
-    if (mode === "open") {
-      const pdfAssets = dropped.filter((a) => a.kind === "pdf");
-      const imgAssets = dropped.filter((a) => a.kind === "image");
+  const openDroppedAssets = useCallback(
+    async (droppedAssets: SourceAsset[]) => {
+      const pdfAssets = droppedAssets.filter((a) => a.kind === "pdf");
+      const imgAssets = droppedAssets.filter((a) => a.kind === "image");
       for (const pdf of pdfAssets) {
-        await openPdfBytes(pdf.bytes, pdf.name, null, null);
+        const savePath =
+          pdf.filePath && pdf.filePath.toLowerCase().endsWith(".pdf") ? pdf.filePath : null;
+        await openPdfBytes(pdf.bytes, pdf.name, savePath, null);
+        if (pdf.filePath) {
+          void window.clearPdf?.recents?.add(pdf.filePath);
+        }
       }
       if (imgAssets.length > 0) {
         const allPages = await assetsToPages(imgAssets);
         const map = new Map<string, SourceAsset>();
-        for (const a of imgAssets) map.set(a.id, a);
+        for (const a of imgAssets) {
+          map.set(a.id, a);
+          if (a.filePath) {
+            void window.clearPdf?.recents?.add(a.filePath);
+          }
+        }
         const newTab = createDocumentTab({
           id: nextId("tab"),
           sources: map,
@@ -1053,6 +1027,57 @@ export function App() {
         setTabs(nextState.tabs);
         setActiveTabId(nextState.activeTabId);
       }
+    },
+    [openPdfBytes, assetsToPages]
+  );
+
+  // Drag & drop PDF / Word / HEIC / Image handling
+  const handleDroppedFiles = useCallback(
+    async (fileList: FileList) => {
+      const files = Array.from(fileList);
+      if (files.length === 0) return;
+
+      const needsConversion = files.some((f) => !f.name.toLowerCase().endsWith(".pdf"));
+      if (needsConversion) {
+        notify(`Converting ${files.length === 1 ? files[0].name : `${files.length} files`} to PDF…`);
+      }
+
+      const newAssets: SourceAsset[] = [];
+      for (const file of files) {
+        const droppedPath = window.clearPdf?.getPathForFile?.(file) || "";
+        const buf = new Uint8Array(await file.arrayBuffer());
+        const converted = await convertRawToSource(file.name, buf);
+        if (!converted) continue;
+        newAssets.push({
+          id: nextId("src"),
+          kind: converted.kind,
+          name: converted.name,
+          bytes: converted.bytes,
+          mimeType: converted.mimeType,
+          filePath: droppedPath || undefined,
+        });
+      }
+      if (newAssets.length === 0) return;
+
+      if (tabsRef.current.length === 0) {
+        await openDroppedAssets(newAssets);
+      } else {
+        setPendingDropTab(null);
+        setPendingDropAssets(newAssets);
+      }
+    },
+    [convertRawToSource, notify, openDroppedAssets]
+  );
+
+  const resolvePendingDrop = async (
+    mode: "open" | "replace" | "insert-after" | "append" | "cancel"
+  ) => {
+    const dropped = pendingDropAssets;
+    setPendingDropAssets(null);
+    if (!dropped || mode === "cancel") return;
+
+    if (mode === "open") {
+      await openDroppedAssets(dropped);
       return;
     }
 
@@ -1170,7 +1195,10 @@ export function App() {
         showEncompass={showEncompass}
         encompassConnected={encompassConnected}
         activeLoan={activeLoan}
+        recentFiles={recentFiles}
         onOpen={handleOpenDialog}
+        onOpenRecent={handleOpenRecent}
+        onClearRecents={handleClearRecents}
         onNewWindow={handleNewWindow}
         onSave={handleSave}
         onSaveAs={handleSaveAs}
@@ -1446,6 +1474,9 @@ export function App() {
             setEncompassTab("browse");
             setShowEncompass(true);
           }}
+          recentFiles={recentFiles}
+          onOpenRecent={handleOpenRecent}
+          onClearRecents={handleClearRecents}
           onDroppedFiles={handleDroppedFiles}
           onDroppedTab={handleDroppedTabOnCanvas}
           scrollToPageSignal={scrollToPageSignal}

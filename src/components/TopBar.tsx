@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Building2,
+  ChevronDown,
   FilePlus2,
   FolderOpen,
   Layers,
@@ -15,7 +16,9 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import type { RecentFileEntry } from "../../electron/types";
 import type { ActiveLoanContext } from "../types/pdf";
+import { RecentFilesList } from "./RecentFilesList";
 
 interface TopBarProps {
   hasDocument: boolean;
@@ -32,7 +35,10 @@ interface TopBarProps {
   showEncompass: boolean;
   encompassConnected: boolean;
   activeLoan: ActiveLoanContext | null;
+  recentFiles: RecentFileEntry[];
   onOpen: () => void;
+  onOpenRecent: (filePath: string) => void;
+  onClearRecents: () => void;
   onSave: () => void;
   onSaveAs: () => void;
   onJumpToPage: (pageNumber: number) => void;
@@ -67,7 +73,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   showEncompass,
   encompassConnected,
   activeLoan,
+  recentFiles,
   onOpen,
+  onOpenRecent,
+  onClearRecents,
   onSave,
   onSaveAs,
   onJumpToPage,
@@ -87,10 +96,50 @@ export const TopBar: React.FC<TopBarProps> = ({
   onNewWindow: _onNewWindow,
 }) => {
   const [pageInput, setPageInput] = useState(String(currentPage));
+  const [showRecentsMenu, setShowRecentsMenu] = useState(false);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const openGroupRef = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setPageInput(String(currentPage));
   }, [currentPage]);
+
+  useEffect(() => {
+    if (!showRecentsMenu) return;
+    const onMouseDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (openGroupRef.current?.contains(target) || popoverRef.current?.contains(target)) {
+        return;
+      }
+      setShowRecentsMenu(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowRecentsMenu(false);
+    };
+    const onResize = () => setShowRecentsMenu(false);
+    window.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [showRecentsMenu]);
+
+  const toggleRecentsMenu = () => {
+    if (showRecentsMenu) {
+      setShowRecentsMenu(false);
+      return;
+    }
+    const rect = openGroupRef.current?.getBoundingClientRect();
+    if (rect) {
+      const left = Math.max(8, Math.min(rect.left, window.innerWidth - 328));
+      setMenuPos({ top: rect.bottom + 6, left });
+    }
+    setShowRecentsMenu(true);
+  };
 
   const handlePageSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -103,17 +152,39 @@ export const TopBar: React.FC<TopBarProps> = ({
   };
 
   return (
+    <>
     <header className="h-12 shrink-0 bg-slate-900/95 border-b border-slate-800 px-3 flex items-center justify-between gap-2 select-none overflow-x-auto no-scrollbar">
       {/* Left: File & Encompass */}
       <div className="flex items-center gap-1.5 shrink-0">
-        <button
-          onClick={onOpen}
-          title="Open PDF, Word doc, or photo (⌘O)"
-          className="h-8 px-2.5 flex items-center gap-1.5 rounded-md bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700/70 text-slate-100 text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer"
+        <div
+          ref={openGroupRef}
+          className="flex items-center h-8 rounded-md bg-slate-800/90 border border-slate-700/70 overflow-hidden divide-x divide-slate-700/70 shrink-0"
         >
-          <FolderOpen className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-          <span>Open</span>
-        </button>
+          <button
+            onClick={() => {
+              setShowRecentsMenu(false);
+              onOpen();
+            }}
+            title="Open PDF, Word doc, or photo (⌘O)"
+            className="h-full px-2.5 flex items-center gap-1.5 hover:bg-slate-700/90 text-slate-100 text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer"
+          >
+            <FolderOpen className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+            <span>Open</span>
+          </button>
+          <button
+            onClick={toggleRecentsMenu}
+            title="Open Recent (Last 20 Files)"
+            aria-expanded={showRecentsMenu}
+            aria-label="Open Recent Files"
+            className={`h-full px-1.5 flex items-center justify-center transition cursor-pointer ${
+              showRecentsMenu
+                ? "bg-sky-600 text-white"
+                : "hover:bg-slate-700/90 text-slate-300 hover:text-white"
+            }`}
+          >
+            <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+          </button>
+        </div>
 
         {hasDocument && (
           <>
@@ -327,5 +398,28 @@ export const TopBar: React.FC<TopBarProps> = ({
         <div className="w-24 shrink-0" />
       )}
     </header>
+
+    {showRecentsMenu && menuPos && (
+      <div
+        ref={popoverRef}
+        style={{ top: menuPos.top, left: menuPos.left }}
+        className="fixed z-50 w-80 rounded-xl border border-slate-700/90 bg-slate-900 shadow-2xl shadow-black/70 overflow-hidden"
+      >
+        <RecentFilesList
+          entries={recentFiles}
+          maxHeightClass="max-h-[380px]"
+          showCountCap
+          onSelect={(filePath) => {
+            setShowRecentsMenu(false);
+            onOpenRecent(filePath);
+          }}
+          onClear={() => {
+            setShowRecentsMenu(false);
+            onClearRecents();
+          }}
+        />
+      </div>
+    )}
+    </>
   );
 };

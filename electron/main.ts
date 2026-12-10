@@ -12,6 +12,13 @@ import {
   saveStoredEncompassCredentials,
 } from "./encompassStore";
 import {
+  MAX_RECENT_FILES,
+  formatRecentFolder,
+  removeRecentFile,
+  sanitizeRecentFiles,
+  upsertRecentFile,
+} from "./recentsLogic";
+import {
   checkForUpdates,
   downloadUpdate,
   getUpdateStatus,
@@ -24,11 +31,13 @@ import type {
   EncompassUploadPayload,
   OpenFileResult,
   PageSourceFileResult,
+  RecentFileEntry,
   SavedStamp,
 } from "./types";
 
 const isDev = Boolean(process.env.VITE_DEV_SERVER_URL) || !app.isPackaged;
 const DEV_URL = process.env.VITE_DEV_SERVER_URL || "http://127.0.0.1:5176";
+const IS_WIN = process.platform === "win32";
 
 interface WindowEntry {
   win: BrowserWindow;
@@ -67,14 +76,91 @@ function extractSupportedPathsFromArgv(argv: string[]): string[] {
   });
 }
 
-async function readAndConvertPath(filePath: string): Promise<PageSourceFileResult | null> {
+function getRecentsFilePath(): string {
+  return path.join(app.getPath("userData"), "recent-files.json");
+}
+
+function loadRecentFiles(): RecentFileEntry[] {
+  try {
+    const fp = getRecentsFilePath();
+    if (!fs.existsSync(fp)) return [];
+    const parsed = JSON.parse(fs.readFileSync(fp, "utf8")) as unknown;
+    return sanitizeRecentFiles(parsed, MAX_RECENT_FILES, IS_WIN);
+  } catch {
+    return [];
+  }
+}
+
+function broadcastRecentFiles(entries: RecentFileEntry[]): void {
+  for (const entry of windows.values()) {
+    if (!entry.win.isDestroyed()) {
+      entry.win.webContents.send("recents:updated", entries);
+    }
+  }
+}
+
+function saveRecentFiles(entries: RecentFileEntry[]): void {
+  try {
+    const fp = getRecentsFilePath();
+    fs.mkdirSync(path.dirname(fp), { recursive: true });
+    fs.writeFileSync(fp, JSON.stringify(entries, null, 2), "utf8");
+  } catch {
+    // Ignore disk write failure on read-only environments
+  }
+  buildAppMenu();
+  broadcastRecentFiles(entries);
+}
+
+function recordRecentFile(filePath: string, name?: string): RecentFileEntry[] {
+  const trimmed = filePath.trim();
+  if (!trimmed) return loadRecentFiles();
+  const next = upsertRecentFile(
+    loadRecentFiles(),
+    trimmed,
+    name,
+    Date.now(),
+    MAX_RECENT_FILES,
+    IS_WIN
+  );
+  saveRecentFiles(next);
+  try {
+    app.addRecentDocument(trimmed);
+  } catch {
+    // Ignore unsupported OS recent document hook
+  }
+  return next;
+}
+
+function removeMissingRecentFile(filePath: string): RecentFileEntry[] {
+  const next = removeRecentFile(loadRecentFiles(), filePath, IS_WIN);
+  saveRecentFiles(next);
+  return next;
+}
+
+function clearRecentFiles(): void {
+  saveRecentFiles([]);
+  try {
+    app.clearRecentDocuments();
+  } catch {
+    // Ignore unsupported OS clear hook
+  }
+}
+
+async function readAndConvertPath(
+  filePath: string,
+  recordRecent = true
+): Promise<PageSourceFileResult | null> {
   try {
     const buf = fs.readFileSync(filePath);
-    return await convertFileToSource({
+    const res = await convertFileToSource({
       name: path.basename(filePath),
       bytes: new Uint8Array(buf),
       filePath,
     });
+    if (recordRecent) {
+      recordRecentFile(filePath, path.basename(filePath));
+    }
+    return res;
   } catch {
     return null;
   }
@@ -140,6 +226,32 @@ function sendMenuCommand(cmd: string): void {
 
 function buildAppMenu(): void {
   const isMac = process.platform === "darwin";
+  const recentFiles = loadRecentFiles();
+  const recentSubmenu: Electron.MenuItemConstructorOptions[] =
+    recentFiles.length > 0
+      ? recentFiles.map((entry) => {
+          const folder = formatRecentFolder(entry.path);
+          return {
+            label: folder ? `${entry.name}  —  ${folder}` : entry.name,
+            click: () => {
+              if (!fs.existsSync(entry.path)) {
+                removeMissingRecentFile(entry.path);
+                return;
+              }
+              void dispatchExternalFile(entry.path);
+            },
+          };
+        })
+      : [{ label: "No Recent Files", enabled: false }];
+  recentSubmenu.push(
+    { type: "separator" },
+    {
+      label: "Clear Recents",
+      enabled: recentFiles.length > 0,
+      click: () => clearRecentFiles(),
+    }
+  );
+
   const template: Electron.MenuItemConstructorOptions[] = [
     ...(isMac
       ? [
@@ -185,6 +297,10 @@ function buildAppMenu(): void {
           label: "Open PDF in New Tab…",
           accelerator: "CmdOrCtrl+O",
           click: () => sendMenuCommand("open"),
+        },
+        {
+          label: "Open Recent",
+          submenu: recentSubmenu,
         },
         {
           label: "Browse Encompass eFolder…",
@@ -506,7 +622,7 @@ function registerIpcHandlers(): void {
     if (res.canceled || res.filePaths.length === 0) return [];
     const results: PageSourceFileResult[] = [];
     for (const fp of res.filePaths) {
-      const converted = await readAndConvertPath(fp);
+      const converted = await readAndConvertPath(fp, true);
       if (converted) results.push(converted);
     }
     return results;
@@ -525,7 +641,7 @@ function registerIpcHandlers(): void {
     if (res.canceled || res.filePaths.length === 0) return [];
     const results: PageSourceFileResult[] = [];
     for (const fp of res.filePaths) {
-      const converted = await readAndConvertPath(fp);
+      const converted = await readAndConvertPath(fp, false);
       if (converted) results.push(converted);
     }
     return results;
@@ -573,6 +689,7 @@ function registerIpcHandlers(): void {
           targetPath = dlg.filePath;
         }
         fs.writeFileSync(targetPath, Buffer.from(payload.bytes));
+        recordRecentFile(targetPath, path.basename(targetPath));
         return { ok: true, path: targetPath, name: path.basename(targetPath) };
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -595,6 +712,7 @@ function registerIpcHandlers(): void {
           : await dialog.showSaveDialog(options);
         if (dlg.canceled || !dlg.filePath) return { ok: false, canceled: true };
         fs.writeFileSync(dlg.filePath, Buffer.from(payload.bytes));
+        recordRecentFile(dlg.filePath, path.basename(dlg.filePath));
         return { ok: true, path: dlg.filePath, name: path.basename(dlg.filePath) };
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -684,6 +802,39 @@ function registerIpcHandlers(): void {
     } catch {
       return false;
     }
+  });
+
+  // Recent files IPC handlers
+  ipcMain.handle("recents:list", async () => loadRecentFiles());
+
+  ipcMain.handle(
+    "recents:add",
+    async (_event, payload: { filePath: string; name?: string }) =>
+      recordRecentFile(payload.filePath || "", payload.name)
+  );
+
+  ipcMain.handle("recents:open", async (_event, filePath: string) => {
+    if (!filePath || !fs.existsSync(filePath)) {
+      removeMissingRecentFile(filePath || "");
+      return {
+        ok: false,
+        missing: true,
+        error: `Could not find "${path.basename(filePath || "file")}" — it may have been moved or deleted.`,
+      };
+    }
+    const file = await readAndConvertPath(filePath, true);
+    if (!file) {
+      return {
+        ok: false,
+        error: `Could not open "${path.basename(filePath)}".`,
+      };
+    }
+    return { ok: true, file };
+  });
+
+  ipcMain.handle("recents:clear", async () => {
+    clearRecentFiles();
+    return true;
   });
 
   // Encompass IPC handlers

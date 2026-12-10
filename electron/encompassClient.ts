@@ -9,6 +9,26 @@ import type {
 
 const ENCOMPASS_API_BASE = "https://api.elliemae.com";
 
+function formatEncompassError(
+  data: unknown,
+  rawText: string,
+  fallback: string
+): string {
+  if (data && typeof data === "object") {
+    const obj = data as { details?: unknown; summary?: unknown; message?: unknown };
+    const details = typeof obj.details === "string" ? obj.details.trim() : "";
+    const summary = typeof obj.summary === "string" ? obj.summary.trim() : "";
+    const message = typeof obj.message === "string" ? obj.message.trim() : "";
+    if (details && summary && !details.toLowerCase().includes(summary.toLowerCase())) {
+      return `${summary}: ${details}`;
+    }
+    if (details) return details;
+    if (message) return message;
+    if (summary) return summary;
+  }
+  return rawText.trim() || fallback;
+}
+
 export type FetchLike = typeof fetch;
 
 interface TokenCache {
@@ -168,35 +188,61 @@ export class EncompassApiClient {
         }
       }
 
-      const payload: Record<string, unknown> = {
-        fields: [
-          "Loan.LoanNumber",
-          "Loan.BorrowerName",
-          "Loan.LoanFolder",
-          "Loan.LoanAmount",
-          "Loan.CurrentMilestoneName",
-        ],
-        sortOrder: [{ canonicalName: "Loan.LastModified", order: "desc" }],
-      };
+      const buildPipelineBody = (filter: Record<string, unknown>) =>
+        JSON.stringify({
+          fields: [
+            "Loan.LoanNumber",
+            "Loan.BorrowerName",
+            "Loan.LoanFolder",
+            "Loan.LoanAmount",
+            "Loan.CurrentMilestoneName",
+          ],
+          sortOrder: [{ canonicalName: "Loan.LastModified", order: "desc" }],
+          filter,
+        });
 
-      if (terms.length === 1) {
-        payload.filter = terms[0];
-      } else if (terms.length > 1) {
-        payload.filter = { operator: "and", terms };
+      const runPipelineFetch = (filter: Record<string, unknown>) =>
+        this.apiFetch<
+          Array<{
+            loanGuid?: string;
+            fields?: Record<string, string | number | null | undefined>;
+          }>
+        >(`/encompass/v1/loanPipeline?limit=${limit}`, {
+          method: "POST",
+          body: buildPipelineBody(filter),
+        });
+
+      const filter: Record<string, unknown> =
+        terms.length === 1
+          ? terms[0]
+          : terms.length > 1
+            ? { operator: "and", terms }
+            : {
+                canonicalName: "Loan.LastModified",
+                value: "2000-01-01T00:00:00Z",
+                matchType: "isNotEmpty",
+              };
+
+      let res = await runPipelineFetch(filter);
+      if (!res.ok && terms.length === 0 && res.status === 400) {
+        res = await runPipelineFetch({
+          canonicalName: "Loan.LastModified",
+          matchType: "greaterThan",
+          value: "1990-01-01T00:00:00Z",
+          precision: "day",
+        });
       }
 
-      const res = await this.apiFetch<
-        Array<{
-          loanGuid?: string;
-          fields?: Record<string, string | number | null | undefined>;
-        }>
-      >(`/encompass/v1/loanPipeline?limit=${limit}`, {
-        method: "POST",
-        body: JSON.stringify(payload),
-      });
-
       if (!res.ok) {
-        return { ok: false, loans: [], error: res.rawText || `Pipeline search failed (${res.status})` };
+        return {
+          ok: false,
+          loans: [],
+          error: formatEncompassError(
+            res.data,
+            res.rawText,
+            `Pipeline search failed (${res.status})`
+          ),
+        };
       }
 
       const loans: EncompassLoanSummary[] = (res.data ?? [])

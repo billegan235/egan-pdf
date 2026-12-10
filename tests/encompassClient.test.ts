@@ -20,6 +20,16 @@ describe("EncompassApiClient", () => {
       }
 
       if (url.includes("/encompass/v1/loanPipeline")) {
+        const body = JSON.parse(String(init?.body || "{}"));
+        if (!body.filter && (!Array.isArray(body.loanGuids) || body.loanGuids.length === 0)) {
+          return new Response(
+            JSON.stringify({
+              summary: "Bad Request",
+              details: "Either Filter or LoanGuids should be supplied.",
+            }),
+            { status: 400 }
+          );
+        }
         return new Response(
           JSON.stringify([
             {
@@ -137,6 +147,11 @@ describe("EncompassApiClient", () => {
     const pipeRes = await client.searchPipeline({ folder: "My Pipeline", query: "Smith" });
     expect(pipeRes.ok).toBe(true);
     expect(pipeRes.loans[0].loanNumber).toBe("2026001");
+
+    // Searching with All Folders + blank query must still supply a valid match-all Filter
+    const allRes = await client.searchPipeline({ folder: "ALL", query: "" });
+    expect(allRes.ok).toBe(true);
+    expect(allRes.loans).toHaveLength(1);
 
     const efRes = await client.listEfolder("loan-guid-1");
     expect(efRes.ok).toBe(true);

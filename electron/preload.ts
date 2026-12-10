@@ -1,9 +1,10 @@
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type {
   ClearPdfBridge,
   EncompassCredentials,
   EncompassUploadPayload,
   OpenFileResult,
+  RecentFileEntry,
   SavedStamp,
   UpdateStatus,
 } from "./types";
@@ -17,6 +18,14 @@ const bridge: ClearPdfBridge = {
 
   closeCurrentWindow: () => {
     ipcRenderer.send("window:close-current");
+  },
+
+  getPathForFile: (file: File) => {
+    try {
+      return webUtils.getPathForFile(file) || "";
+    } catch {
+      return "";
+    }
   },
 
   onExternalFileOpen: (cb: (file: OpenFileResult) => void) => {
@@ -55,6 +64,20 @@ const bridge: ClearPdfBridge = {
   loadStamps: () => ipcRenderer.invoke("stamps:load"),
 
   saveStamps: (stamps: SavedStamp[]) => ipcRenderer.invoke("stamps:save", stamps),
+
+  recents: {
+    list: () => ipcRenderer.invoke("recents:list"),
+    add: (filePath: string, name?: string) =>
+      ipcRenderer.invoke("recents:add", { filePath, name }),
+    open: (filePath: string) => ipcRenderer.invoke("recents:open", filePath),
+    clear: () => ipcRenderer.invoke("recents:clear"),
+    onUpdated: (cb: (entries: RecentFileEntry[]) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, entries: RecentFileEntry[]) =>
+        cb(entries);
+      ipcRenderer.on("recents:updated", handler);
+      return () => ipcRenderer.removeListener("recents:updated", handler);
+    },
+  },
 
   encompass: {
     getStatus: () => ipcRenderer.invoke("encompass:get-status"),

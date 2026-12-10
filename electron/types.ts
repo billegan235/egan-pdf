@@ -92,6 +92,12 @@ export interface SavedStamp {
   color?: string;
 }
 
+export interface RecentFileEntry {
+  path: string;
+  name: string;
+  openedAt: number;
+}
+
 export interface UpdateStatus {
   state: "idle" | "checking" | "available" | "downloading" | "downloaded" | "up-to-date" | "error";
   currentVersion: string;
@@ -106,6 +112,7 @@ export interface ClearPdfBridge {
   signalRendererReady: () => void;
   openNewWindow: (initialFile?: OpenFileResult) => Promise<void>;
   closeCurrentWindow: () => void;
+  getPathForFile: (file: File) => string;
   onExternalFileOpen: (cb: (file: OpenFileResult) => void) => () => void;
   onMenuCommand: (cb: (cmd: string) => void) => () => void;
   openPdfDialog: (multi?: boolean) => Promise<PageSourceFileResult[]>;
@@ -123,6 +130,18 @@ export interface ClearPdfBridge {
   emailPdf: (filename: string, bytes: Uint8Array) => Promise<{ ok: boolean; error?: string }>;
   loadStamps: () => Promise<SavedStamp[]>;
   saveStamps: (stamps: SavedStamp[]) => Promise<boolean>;
+  recents: {
+    list: () => Promise<RecentFileEntry[]>;
+    add: (filePath: string, name?: string) => Promise<RecentFileEntry[]>;
+    open: (filePath: string) => Promise<{
+      ok: boolean;
+      missing?: boolean;
+      file?: PageSourceFileResult;
+      error?: string;
+    }>;
+    clear: () => Promise<boolean>;
+    onUpdated: (cb: (entries: RecentFileEntry[]) => void) => () => void;
+  };
   encompass: {
     getStatus: () => Promise<EncompassStatus>;
     saveCredentials: (creds: EncompassCredentials) => Promise<{ ok: boolean; error?: string }>;

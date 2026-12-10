@@ -37,6 +37,7 @@ export interface SourceAsset {
   name: string;
   bytes: Uint8Array;
   mimeType: string;
+  filePath?: string;
 }
 
 export interface PageRef {

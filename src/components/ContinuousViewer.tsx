@@ -17,11 +17,12 @@ import {
   Trash2,
   Type,
 } from "lucide-react";
-import type { SavedStamp } from "../../electron/types";
+import type { RecentFileEntry, SavedStamp } from "../../electron/types";
 import { EGAN_TAB_DRAG_MIME } from "../lib/tabManager";
 import type { ActiveTool, PageAnnotation, PageRef, SourceAsset } from "../types/pdf";
 import { getEffectivePageSize, nextId } from "../lib/pdfEngine";
 import { renderBasePageToCanvas } from "../lib/pdfRender";
+import { RecentFilesList } from "./RecentFilesList";
 
 const HIGHLIGHT_SWATCHES = [
   { label: "Yellow", color: "#fde047" },
@@ -875,6 +876,9 @@ interface ContinuousViewerProps {
   onDeleteAnnotation: (pageId: string, annId: string) => void;
   onOpenFile: () => void;
   onOpenEncompass: () => void;
+  recentFiles: RecentFileEntry[];
+  onOpenRecent: (filePath: string) => void;
+  onClearRecents: () => void;
   onDroppedFiles: (files: FileList) => void;
   onDroppedTab?: (tabId: string) => void;
   scrollToPageSignal: { pageNumber: number; seq: number } | null;
@@ -898,6 +902,9 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
   onDeleteAnnotation,
   onOpenFile,
   onOpenEncompass,
+  recentFiles,
+  onOpenRecent,
+  onClearRecents,
   onDroppedFiles,
   onDroppedTab,
   scrollToPageSignal,
@@ -1369,7 +1376,7 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
         className="flex-1 overflow-y-auto overflow-x-auto px-4 py-6 space-y-5"
       >
         {pages.length === 0 ? (
-          <div className="h-full flex items-center justify-center">
+          <div className="min-h-full flex flex-col items-center justify-center gap-4 py-4">
             <div className="max-w-lg w-full rounded-3xl border-2 border-dashed border-slate-800 bg-slate-900/40 p-10 text-center space-y-5">
               <div className="w-14 h-14 rounded-2xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center mx-auto">
                 <FilePlus2 className="w-7 h-7 text-sky-400" />
@@ -1399,6 +1406,17 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
                 </button>
               </div>
             </div>
+
+            {recentFiles.length > 0 && (
+              <div className="max-w-lg w-full rounded-2xl border border-slate-800 bg-slate-900/60 overflow-hidden shadow-lg shadow-black/25">
+                <RecentFilesList
+                  entries={recentFiles}
+                  onSelect={onOpenRecent}
+                  onClear={onClearRecents}
+                  maxHeightClass="max-h-56"
+                />
+              </div>
+            )}
           </div>
         ) : (
           pages.map((page, index) => (
