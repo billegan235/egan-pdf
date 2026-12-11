@@ -3,6 +3,17 @@ import type { PageAnnotation, PageRef, SourceAsset } from "../types/pdf";
 
 let idCounter = 0;
 
+/** Normalizes smart quotes, dashes, and unsupported Unicode so Helvetica WinAnsi drawText never throws. */
+export function sanitizeWinAnsiText(text: string): string {
+  return text
+    .replace(/[\u2018\u2019\u201A\u201B]/g, "'")
+    .replace(/[\u201C\u201D\u201E\u201F]/g, '"')
+    .replace(/[\u2013\u2014\u2015]/g, "-")
+    .replace(/\u2026/g, "...")
+    .replace(/\u00A0/g, " ")
+    .replace(/[^\x20-\x7E\xA1-\xFF]/g, " ");
+}
+
 export function nextId(prefix = "id"): string {
   idCounter += 1;
   return `${prefix}_${Date.now().toString(36)}_${idCounter}`;
@@ -308,7 +319,7 @@ async function drawAnnotationsOnUnrotatedPage(
           : {}),
       });
     } else if (ann.kind === "text" || ann.kind === "date") {
-      const content = ann.text ?? "";
+      const content = sanitizeWinAnsiText(ann.text ?? "").trim();
       if (!content) continue;
       const size = ann.fontSize ?? 12;
       const c = parseHexColor(ann.color);
@@ -331,6 +342,7 @@ async function drawAnnotationsOnUnrotatedPage(
         }
       }
       if (ann.text) {
+        const safeStampText = sanitizeWinAnsiText(ann.text);
         const c = parseHexColor(ann.color ?? "#b91c1c");
         pdfPage.drawRectangle({
           x,
@@ -341,7 +353,7 @@ async function drawAnnotationsOnUnrotatedPage(
           borderWidth: 1.5,
         });
         const size = Math.max(9, Math.min(18, h * 0.55));
-        pdfPage.drawText(ann.text, {
+        pdfPage.drawText(safeStampText, {
           x: x + 6,
           y: y + (h - size) / 2 + 2,
           size,

@@ -12,6 +12,7 @@ import {
   reorderPages,
   replacePageAt,
   rotatePagesByIds,
+  sanitizeWinAnsiText,
   splitPdfByCutIndices,
 } from "../src/lib/pdfEngine";
 import type { SourceAsset } from "../src/types/pdf";
@@ -208,5 +209,32 @@ describe("pdfEngine", () => {
     // Move Pages 4 & 5 to before Page 1 (gapIndex = 0)
     const gapStart = movePagesToGap(pages, new Set([ids[3], ids[4]]), 0);
     expect(gapStart.map((p) => p.id)).toEqual([ids[3], ids[4], ids[0], ids[1], ids[2]]);
+  });
+
+  it("sanitizes smart quotes and exports text annotations without failing", async () => {
+    expect(sanitizeWinAnsiText("Bill’s “Closing” — Note…")).toBe(`Bill's "Closing" - Note...`);
+    const mainBytes = await makeTestPdf(1);
+    const mainId = nextId("src");
+    const sources = new Map<string, SourceAsset>([
+      [mainId, { id: mainId, kind: "pdf", name: "text.pdf", bytes: mainBytes, mimeType: "application/pdf" }],
+    ]);
+    const pages = await loadPdfPages(mainId, mainBytes);
+    pages[0].annotations = [
+      {
+        id: "t1",
+        kind: "text",
+        x: 0.12,
+        y: 0.2,
+        width: 0.35,
+        height: 0.042,
+        text: "Bill’s “Closing” — Verified",
+        fontSize: 12,
+        color: "#0f172a",
+      },
+    ];
+    const outBytes = await buildPdfBytes(sources, pages);
+    const reloaded = await PDFDocument.load(outBytes);
+    expect(reloaded.getPageCount()).toBe(1);
+    expect(outBytes.byteLength).toBeGreaterThan(mainBytes.byteLength);
   });
 });

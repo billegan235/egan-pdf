@@ -126,6 +126,9 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
 }) => {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const editingInputRef = useRef<HTMLInputElement>(null);
+  const didDragMoveRef = useRef(false);
+  const wasSelectedOnDownRef = useRef(false);
   const [isVisible, setIsVisible] = useState(pageNumber <= 2);
   const [renderError, setRenderError] = useState<string | null>(null);
 
@@ -157,6 +160,14 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
   } | null>(null);
 
   const [editingAnnId, setEditingAnnId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!editingAnnId) return;
+    const raf = requestAnimationFrame(() => {
+      editingInputRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [editingAnnId]);
 
   const eff = getEffectivePageSize(page);
   const displayHeightPx = Math.round((displayWidthPx * eff.heightPt) / eff.widthPt);
@@ -249,15 +260,16 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
     }
 
     if (activeTool === "text") {
+      e.preventDefault();
       const id = nextId("ann");
       onAddAnnotation(page.id, {
         id,
         kind: "text",
-        x: Math.min(pt.x, 0.8),
+        x: Math.min(pt.x, 0.78),
         y: Math.min(pt.y, 0.94),
-        width: 0.24,
-        height: 0.04,
-        text: "Click to edit",
+        width: 0.28,
+        height: 0.042,
+        text: "",
         fontSize: 12,
         color: "#0f172a",
       });
@@ -322,6 +334,12 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
         height: Math.max(0.01, Math.min(0.95, resizeDrag.origHeight + dy)),
       });
     } else if (dragMove) {
+      if (
+        Math.abs(e.clientX - dragMove.startClientX) > 3 ||
+        Math.abs(e.clientY - dragMove.startClientY) > 3
+      ) {
+        didDragMoveRef.current = true;
+      }
       const rect = wrapperRef.current!.getBoundingClientRect();
       const dx = (e.clientX - dragMove.startClientX) / rect.width;
       const dy = (e.clientY - dragMove.startClientY) / rect.height;
@@ -591,6 +609,8 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
           ann.kind === "circle" ||
           ann.kind === "whiteout" ||
           ann.kind === "redact" ||
+          ann.kind === "text" ||
+          ann.kind === "date" ||
           ann.kind === "stamp" ||
           ann.kind === "signature";
 
@@ -605,6 +625,9 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
             }}
             onMouseDown={(e) => {
               e.stopPropagation();
+              if (isEditing) return;
+              didDragMoveRef.current = false;
+              wasSelectedOnDownRef.current = isSel;
               onSelectAnn(ann.id);
               setDragMove({
                 annId: ann.id,
@@ -615,13 +638,26 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
                 origY: ann.y,
               });
             }}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (
+                (ann.kind === "text" || ann.kind === "date") &&
+                !isEditing &&
+                !didDragMoveRef.current &&
+                (activeTool === "text" ||
+                  wasSelectedOnDownRef.current ||
+                  !(ann.text || "").trim())
+              ) {
+                setEditingAnnId(ann.id);
+              }
+            }}
             onDoubleClick={(e) => {
               if (ann.kind === "text" || ann.kind === "date") {
                 e.stopPropagation();
                 setEditingAnnId(ann.id);
               }
             }}
-            className={`absolute group cursor-move ${
+            className={`absolute group ${isEditing ? "cursor-text" : "cursor-move"} ${
               isSel ? "ring-2 ring-sky-500 ring-offset-1" : ""
             }`}
           >
@@ -679,16 +715,45 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
             {(ann.kind === "text" || ann.kind === "date") &&
               (isEditing ? (
                 <input
+                  ref={editingInputRef}
                   autoFocus
                   type="text"
                   value={ann.text ?? ""}
-                  onChange={(e) => onUpdateAnnotation(page.id, ann.id, { text: e.target.value })}
-                  onBlur={() => setEditingAnnId(null)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === "Escape") setEditingAnnId(null);
+                  placeholder="Type here…"
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    const minW = Math.min(
+                      1 - ann.x - 0.01,
+                      Math.max(
+                        ann.width,
+                        (nextVal.length + 2) * 0.011 * ((ann.fontSize ?? 12) / 12)
+                      )
+                    );
+                    onUpdateAnnotation(page.id, ann.id, { text: nextVal, width: minW });
                   }}
-                  style={{ fontSize: `${Math.max(10, ((ann.fontSize ?? 12) / 612) * displayWidthPx)}px` }}
-                  className="w-full h-full bg-sky-50/90 text-slate-950 px-1 border border-sky-500 outline-none"
+                  onBlur={() => {
+                    setEditingAnnId(null);
+                    if (ann.kind === "text" && !(ann.text ?? "").trim()) {
+                      onDeleteAnnotation(page.id, ann.id);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === "Enter" || e.key === "Escape") {
+                      e.preventDefault();
+                      setEditingAnnId(null);
+                      if (ann.kind === "text" && !(ann.text ?? "").trim()) {
+                        onDeleteAnnotation(page.id, ann.id);
+                      }
+                    }
+                  }}
+                  style={{
+                    fontSize: `${Math.max(12, ((ann.fontSize ?? 12) / 612) * displayWidthPx)}px`,
+                    minHeight: "26px",
+                  }}
+                  className="w-full h-full bg-white/95 text-slate-950 placeholder:text-slate-400 px-1.5 border border-sky-500 rounded-xs outline-none select-text cursor-text shadow-sm"
                 />
               ) : (
                 <div
@@ -697,8 +762,9 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
                     color: ann.color || "#0f172a",
                   }}
                   className="w-full h-full px-0.5 leading-tight whitespace-nowrap select-none"
+                  title="Click to edit text"
                 >
-                  {ann.text}
+                  {ann.text || "Click to edit"}
                 </div>
               ))}
 
