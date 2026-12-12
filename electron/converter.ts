@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { BrowserWindow, nativeImage } from "electron";
 import {
   classifyFileExtension,
@@ -29,12 +30,32 @@ function runExecFile(
   });
 }
 
+function lockConverterWindowNetwork(win: BrowserWindow, allowedDir: string): void {
+  const allowedDirUrl = pathToFileURL(path.resolve(allowedDir) + path.sep).href;
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("will-navigate", (event, url) => {
+    if (!url.startsWith(allowedDirUrl)) {
+      event.preventDefault();
+    }
+  });
+  win.webContents.session.webRequest.onBeforeRequest((details, callback) => {
+    const reqUrl = details.url || "";
+    const allowed = reqUrl.startsWith(allowedDirUrl) || reqUrl.startsWith("data:image/");
+    callback({ cancel: !allowed });
+  });
+}
+
 export async function htmlToPdfBytes(html: string): Promise<Uint8Array> {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "eganpdf-html-"));
   const htmlPath = path.join(tmpDir, "doc.html");
   let win: BrowserWindow | null = null;
   try {
-    fs.writeFileSync(htmlPath, html, "utf8");
+    const cspMeta =
+      '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data: file:;" />';
+    const safeHtml = /<head>/i.test(html)
+      ? html.replace(/<head>/i, `<head>${cspMeta}`)
+      : `${cspMeta}${html}`;
+    fs.writeFileSync(htmlPath, safeHtml, "utf8");
     win = new BrowserWindow({
       show: false,
       width: 816,
@@ -43,8 +64,13 @@ export async function htmlToPdfBytes(html: string): Promise<Uint8Array> {
         javascript: false,
         contextIsolation: true,
         nodeIntegration: false,
+        sandbox: true,
+        webSecurity: true,
+        allowRunningInsecureContent: false,
+        partition: `converter-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       },
     });
+    lockConverterWindowNetwork(win, tmpDir);
     await win.loadFile(htmlPath);
     const pdfBuf = await win.webContents.printToPDF({
       pageSize: "Letter",
@@ -71,6 +97,7 @@ async function imageFileUrlToPdfBytes(inputBytes: Uint8Array, ext: string): Prom
     const html = `<!doctype html>
 <html>
 <head><meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src file: data:;" />
 <style>
   @page { size: letter; margin: 0.35in; }
   html, body { margin: 0; padding: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: #fff; }
@@ -88,8 +115,13 @@ async function imageFileUrlToPdfBytes(inputBytes: Uint8Array, ext: string): Prom
         javascript: false,
         contextIsolation: true,
         nodeIntegration: false,
+        sandbox: true,
+        webSecurity: true,
+        allowRunningInsecureContent: false,
+        partition: `converter-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       },
     });
+    lockConverterWindowNetwork(win, tmpDir);
     await win.loadFile(htmlPath);
     const pdfBuf = await win.webContents.printToPDF({
       pageSize: "Letter",

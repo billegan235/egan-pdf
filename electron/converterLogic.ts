@@ -58,6 +58,7 @@ export function wrapHtmlForPdfPrint(innerHtml: string, title = "Document"): stri
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: file:;" />
   <title>${escapeHtml(title)}</title>
   <style>
     @page {

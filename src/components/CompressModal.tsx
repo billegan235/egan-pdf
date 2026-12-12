@@ -41,7 +41,7 @@ export const CompressModal: React.FC<CompressModalProps> = ({
     setError(null);
     setResult(null);
     try {
-      const target = Math.max(0.5, targetMb);
+      const target = Math.min(50, Math.max(0.5, Number.isFinite(targetMb) ? targetMb : 10));
       const res = await compressPdfToTargetMb(
         sources,
         pages,

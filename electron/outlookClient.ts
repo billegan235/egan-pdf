@@ -683,14 +683,14 @@ async function openMacDesktopOutlookDraft(
     'if toListTxt is not "" then',
     "set AppleScript's text item delimiters to \",\"",
     "repeat with addr in text items of toListTxt",
-    "set addrTrim to do shell script \"printf %s \" & quoted form of addr & \" | xargs\"",
+    "set addrTrim to addr as text",
     'if addrTrim is not "" then make new recipient at msg with properties {email address:{address:addrTrim}}',
     "end repeat",
     "end if",
     'if ccListTxt is not "" then',
     "set AppleScript's text item delimiters to \",\"",
     "repeat with addr in text items of ccListTxt",
-    "set addrTrim to do shell script \"printf %s \" & quoted form of addr & \" | xargs\"",
+    "set addrTrim to addr as text",
     'if addrTrim is not "" then make new cc recipient at msg with properties {email address:{address:addrTrim}}',
     "end repeat",
     "end if",
@@ -703,14 +703,17 @@ async function openMacDesktopOutlookDraft(
     "end run",
   ].join("\n");
 
+  const cleanTo = payload.to.map((s) => String(s || "").trim()).filter(Boolean);
+  const cleanCc = (payload.cc || []).map((s) => String(s || "").trim()).filter(Boolean);
+
   try {
     await runExecFile("osascript", [
       "-e",
       script,
       payload.subject || "",
       payload.body || "",
-      payload.to.join(","),
-      (payload.cc || []).join(","),
+      cleanTo.join(","),
+      cleanCc.join(","),
       tempFile || "",
     ]);
     return true;

@@ -656,6 +656,13 @@ export function App() {
           if (ids.size >= tab.pages.length) {
             return { ok: false, summary: "Cannot delete every page in the document." };
           }
+          if (
+            !window.confirm(
+              `Delete page${validNums.length === 1 ? "" : "s"} ${validNums.join(", ")} from "${tab.documentName}"?`
+            )
+          ) {
+            return { ok: false, summary: "Canceled page deletion." };
+          }
           const nextPages = deletePagesByIds(tab.pages, ids);
           const nextCuts = tab.cutAfterIndices.filter((i) => i < nextPages.length - 1);
           updateTabById(tab.id, (cur) => ({

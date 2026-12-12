@@ -31,7 +31,10 @@ export function getUpdateStatus(): UpdateStatus {
 }
 
 export function openReleasesPage(): void {
-  shell.openExternal(currentStatus.downloadUrl || RELEASES_URL);
+  const target = currentStatus.downloadUrl || RELEASES_URL;
+  if (/^https:\/\//i.test(target)) {
+    void shell.openExternal(target);
+  }
 }
 
 export async function checkForUpdates(manual = false): Promise<UpdateStatus> {
@@ -111,7 +114,9 @@ export async function checkForUpdates(manual = false): Promise<UpdateStatus> {
 
 export async function downloadUpdate(): Promise<void> {
   if (currentStatus.manualOnly && currentStatus.downloadUrl) {
-    await shell.openExternal(currentStatus.downloadUrl);
+    if (/^https:\/\//i.test(currentStatus.downloadUrl)) {
+      await shell.openExternal(currentStatus.downloadUrl);
+    }
     return;
   }
   if (!app.isPackaged) return;
