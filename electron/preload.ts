@@ -9,6 +9,8 @@ import type {
   EncompassUploadPayload,
   OpenFileResult,
   OutlookDraftPayload,
+  PrintPdfDirectPayload,
+  PrintWindowOptions,
   RecentFileEntry,
   SavedStamp,
   UpdateStatus,
@@ -68,7 +70,12 @@ const bridge: ClearPdfBridge = {
   emailPdf: (filename: string, bytes: Uint8Array) =>
     ipcRenderer.invoke("file:email-pdf", { filename, bytes }),
 
-  printWindow: () => ipcRenderer.invoke("window:print"),
+  getPrinters: () => ipcRenderer.invoke("print:get-printers"),
+
+  printPdfDirect: (payload: PrintPdfDirectPayload) =>
+    ipcRenderer.invoke("print:pdf-direct", payload),
+
+  printWindow: (options?: PrintWindowOptions) => ipcRenderer.invoke("window:print", options),
 
   loadStamps: () => ipcRenderer.invoke("stamps:load"),
 

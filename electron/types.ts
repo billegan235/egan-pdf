@@ -239,6 +239,33 @@ export type AiLiveEvent =
     }
   | { type: "error"; message: string };
 
+export interface PrintDeviceInfo {
+  name: string;
+  displayName: string;
+  isDefault: boolean;
+  description?: string;
+}
+
+export type PrintDuplexMode = "simplex" | "long-edge" | "short-edge";
+
+export interface PrintPdfDirectPayload {
+  bytes: Uint8Array;
+  filename: string;
+  printerName?: string;
+  copies?: number;
+  color?: boolean;
+  duplex?: PrintDuplexMode;
+  openInSystemViewer?: boolean;
+}
+
+export interface PrintWindowOptions {
+  silent?: boolean;
+  deviceName?: string;
+  copies?: number;
+  color?: boolean;
+  duplex?: PrintDuplexMode;
+}
+
 export interface ClearPdfBridge {
   signalRendererReady: () => void;
   readClipboardText: () => Promise<string>;
@@ -260,7 +287,23 @@ export interface ClearPdfBridge {
     files: Array<{ name: string; bytes: Uint8Array }>
   ) => Promise<{ ok: boolean; canceled?: boolean; folderPath?: string; count?: number; error?: string }>;
   emailPdf: (filename: string, bytes: Uint8Array) => Promise<{ ok: boolean; error?: string }>;
-  printWindow: () => Promise<{ ok: boolean; canceled?: boolean; error?: string }>;
+  getPrinters: () => Promise<{
+    ok: boolean;
+    platform: string;
+    printers: PrintDeviceInfo[];
+    error?: string;
+  }>;
+  printPdfDirect: (payload: PrintPdfDirectPayload) => Promise<{
+    ok: boolean;
+    fallbackToWindowPrint?: boolean;
+    message?: string;
+    error?: string;
+  }>;
+  printWindow: (options?: PrintWindowOptions) => Promise<{
+    ok: boolean;
+    canceled?: boolean;
+    error?: string;
+  }>;
   loadStamps: () => Promise<SavedStamp[]>;
   saveStamps: (stamps: SavedStamp[]) => Promise<boolean>;
   recents: {

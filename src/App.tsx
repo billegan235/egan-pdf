@@ -11,6 +11,8 @@ import type {
   OutlookAttachmentItem,
   OutlookStatus,
   PageSourceFileResult,
+  PrintDuplexMode,
+  PrintWindowOptions,
   RecentFileEntry,
   SavedStamp,
   UpdateStatus,
@@ -23,6 +25,7 @@ import { EmailDraftModal, type EmailDraftInitialValues } from "./components/Emai
 import { EncompassDrawer } from "./components/EncompassDrawer";
 import { OutlookDrawer } from "./components/OutlookDrawer";
 import { PageGridView } from "./components/PageGridView";
+import { PrintModal } from "./components/PrintModal";
 import { SaveToEfolderModal } from "./components/SaveToEfolderModal";
 import { ScanCleanupModal } from "./components/ScanCleanupModal";
 import { SideBySideModal } from "./components/SideBySideModal";
@@ -187,10 +190,15 @@ export function App() {
   effectiveFitScaleRef.current = effectiveFitScale;
 
   // Print state
+  const [showPrintModal, setShowPrintModal] = useState(false);
+  const [printBusyLabel, setPrintBusyLabel] = useState("");
+  const [printError, setPrintError] = useState<string | null>(null);
   const [isPrinting, setIsPrinting] = useState(false);
-  const [printJob, setPrintJob] = useState<{ title: string; pages: RenderedPrintPage[] } | null>(
-    null
-  );
+  const [printJob, setPrintJob] = useState<{
+    title: string;
+    pages: RenderedPrintPage[];
+    options?: PrintWindowOptions;
+  } | null>(null);
   const printingRef = useRef(false);
 
   // Toast feedback
@@ -1227,7 +1235,7 @@ export function App() {
     setShowEmailDraftModal(true);
   }, []);
 
-  const handlePrint = useCallback(async () => {
+  const handlePrint = useCallback(() => {
     const tab = activeTabIdRef.current
       ? tabsRef.current.find((t) => t.id === activeTabIdRef.current)
       : null;
@@ -1235,26 +1243,149 @@ export function App() {
       notify("Open a PDF first to print.", true);
       return;
     }
-    if (printingRef.current) return;
-    printingRef.current = true;
-    setIsPrinting(true);
-    notify(
-      tab.pages.length > 1
-        ? `Preparing ${tab.pages.length} pages to print…`
-        : "Preparing print…"
-    );
-    try {
-      const rendered = await renderPagesForPrint(tab.sources, tab.pages);
-      setPrintJob({
-        title: formatPrintJobTitle(tab.documentName),
-        pages: rendered,
-      });
-    } catch (err) {
-      printingRef.current = false;
-      setIsPrinting(false);
-      notify(err instanceof Error ? err.message : "Could not prepare document for print.", true);
-    }
+    setPrintError(null);
+    setPrintBusyLabel("");
+    setShowPrintModal(true);
   }, [notify]);
+
+  const handleExecutePrint = useCallback(
+    async (opts: {
+      pageNumbers: number[];
+      printerName: string;
+      copies: number;
+      color: boolean;
+      duplex: PrintDuplexMode;
+    }) => {
+      const tab = activeTabIdRef.current
+        ? tabsRef.current.find((t) => t.id === activeTabIdRef.current)
+        : null;
+      if (!tab || tab.pages.length === 0) {
+        setShowPrintModal(false);
+        return;
+      }
+      const chosenPages = opts.pageNumbers
+        .map((n) => tab.pages[n - 1])
+        .filter((p): p is PageRef => Boolean(p));
+      if (chosenPages.length === 0) {
+        setPrintError("Select at least one page to print.");
+        return;
+      }
+      if (printingRef.current) return;
+      printingRef.current = true;
+      setIsPrinting(true);
+      setPrintError(null);
+      setPrintBusyLabel("Preparing pages…");
+
+      try {
+        const bytes = await buildPdfBytes(tab.sources, chosenPages, {
+          flatten: true,
+          rasterizeRedactedPage: (p) => rasterizePageForRedactionOrExport(tab.sources, p, 2.0),
+        });
+
+        if (window.clearPdf?.printPdfDirect) {
+          setPrintBusyLabel("Sending to printer…");
+          const res = await window.clearPdf.printPdfDirect({
+            bytes,
+            filename: tab.documentName,
+            printerName: opts.printerName,
+            copies: opts.copies,
+            color: opts.color,
+            duplex: opts.duplex,
+          });
+          if (res.ok) {
+            printingRef.current = false;
+            setIsPrinting(false);
+            setPrintBusyLabel("");
+            setShowPrintModal(false);
+            notify(
+              `${res.message || "Sent to printer"} (${chosenPages.length} page${
+                chosenPages.length === 1 ? "" : "s"
+              })`
+            );
+            return;
+          }
+          if (!res.fallbackToWindowPrint) {
+            printingRef.current = false;
+            setIsPrinting(false);
+            setPrintBusyLabel("");
+            setPrintError(res.error || "Could not print document.");
+            return;
+          }
+        }
+
+        // Windows / browser fallback: render ONLY chosen pages off-blocking and print via Chromium
+        setPrintBusyLabel(`Rendering ${chosenPages.length} page(s)…`);
+        const rendered = await renderPagesForPrint(tab.sources, chosenPages);
+        setShowPrintModal(false);
+        setPrintBusyLabel("");
+        setPrintJob({
+          title: formatPrintJobTitle(tab.documentName),
+          pages: rendered,
+          options: {
+            silent: Boolean(opts.printerName),
+            deviceName: opts.printerName || undefined,
+            copies: opts.copies,
+            color: opts.color,
+            duplex: opts.duplex,
+          },
+        });
+      } catch (err) {
+        printingRef.current = false;
+        setIsPrinting(false);
+        setPrintBusyLabel("");
+        setPrintError(err instanceof Error ? err.message : "Could not print document.");
+      }
+    },
+    [notify]
+  );
+
+  const handleOpenInSystemPrint = useCallback(
+    async (pageNumbers: number[]) => {
+      const tab = activeTabIdRef.current
+        ? tabsRef.current.find((t) => t.id === activeTabIdRef.current)
+        : null;
+      if (!tab || tab.pages.length === 0) return;
+      const chosenPages = pageNumbers
+        .map((n) => tab.pages[n - 1])
+        .filter((p): p is PageRef => Boolean(p));
+      if (chosenPages.length === 0) {
+        setPrintError("Select at least one page.");
+        return;
+      }
+      if (printingRef.current) return;
+      printingRef.current = true;
+      setIsPrinting(true);
+      setPrintError(null);
+      setPrintBusyLabel("Opening in viewer…");
+
+      try {
+        const bytes = await buildPdfBytes(tab.sources, chosenPages, {
+          flatten: true,
+          rasterizeRedactedPage: (p) => rasterizePageForRedactionOrExport(tab.sources, p, 2.0),
+        });
+        if (window.clearPdf?.printPdfDirect) {
+          const res = await window.clearPdf.printPdfDirect({
+            bytes,
+            filename: tab.documentName,
+            openInSystemViewer: true,
+          });
+          if (res.ok) {
+            setShowPrintModal(false);
+            notify(res.message || "Opened selected pages for printing.");
+          } else {
+            setPrintError(res.error || "Could not open viewer.");
+          }
+        }
+      } catch (err) {
+        setPrintError(err instanceof Error ? err.message : "Could not prepare PDF.");
+      } finally {
+        printingRef.current = false;
+        setIsPrinting(false);
+        setPrintBusyLabel("");
+      }
+    },
+    [notify]
+  );
 
   useEffect(() => {
     if (!printJob) return;
@@ -1284,7 +1415,7 @@ export function App() {
         if (cancelled) return;
         document.title = printJob.title;
         if (window.clearPdf?.printWindow) {
-          const res = await window.clearPdf.printWindow();
+          const res = await window.clearPdf.printWindow(printJob.options);
           if (!res.ok && res.error) {
             notify(res.error, true);
           }
@@ -2658,6 +2789,25 @@ export function App() {
           onClose={() => {
             setShowEmailDraftModal(false);
             setEmailDraftInitial(null);
+          }}
+        />
+      )}
+
+      {showPrintModal && pages.length > 0 && (
+        <PrintModal
+          documentName={documentName}
+          totalPages={pages.length}
+          currentPage={currentPage}
+          selectedPageNumbers={pages
+            .map((p, idx) => (selectedPageIds.has(p.id) ? idx + 1 : 0))
+            .filter((n) => n > 0)}
+          busy={isPrinting}
+          busyLabel={printBusyLabel}
+          error={printError}
+          onPrint={(opts) => void handleExecutePrint(opts)}
+          onOpenInSystemViewer={(nums) => void handleOpenInSystemPrint(nums)}
+          onClose={() => {
+            if (!isPrinting) setShowPrintModal(false);
           }}
         />
       )}

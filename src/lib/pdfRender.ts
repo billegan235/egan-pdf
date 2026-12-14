@@ -562,6 +562,8 @@ export async function renderPagesForPrint(
         url: URL.createObjectURL(blob),
         isLandscape: isLandscapePage(effective.widthPt, effective.heightPt),
       });
+      // Yield between pages so Chromium compositing stays responsive
+      await new Promise<void>((r) => setTimeout(r, 0));
     }
     return rendered;
   } catch (err) {
