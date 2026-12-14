@@ -528,6 +528,7 @@ function createWindow(initialFile?: OpenFileResult): BrowserWindow {
     minHeight: 640,
     ...(x !== undefined && y !== undefined ? { x, y } : {}),
     title: "Egan PDF",
+    icon: path.join(__dirname, "..", "dist", "efg-logo.png"),
     backgroundColor: "#f6f1e8",
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),

@@ -240,8 +240,16 @@ export const TopBar: React.FC<TopBarProps> = ({
   return (
     <>
       <header className="h-12 shrink-0 bg-[#0c1f33] border-b-2 border-[#c4a265] px-2.5 flex items-center justify-between gap-1.5 select-none overflow-hidden text-[#fffaf3]">
-        {/* Left: AI (pinned left & slim), Open, Save, Encompass */}
+        {/* Left: Brand Logo, AI, Open, Save, Encompass */}
         <div className="flex items-center gap-1.5 shrink-0">
+          <img
+            src="./efg-logo.png"
+            alt="Egan Financial Group"
+            width={28}
+            height={28}
+            className="w-7 h-7 shrink-0 border border-[#c4a265]/40 bg-[#0c1f33]"
+            title="Egan PDF — Egan Financial Group"
+          />
           {renderAiPill()}
 
           <div
