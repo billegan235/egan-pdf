@@ -135,6 +135,7 @@ const bridge: ClearPdfBridge = {
       pdfBytes?: Uint8Array;
     }) => ipcRenderer.invoke("ai:run-command", payload),
     searchLocalFiles: (query: string) => ipcRenderer.invoke("ai:search-local-files", query),
+    checkMicPermission: () => ipcRenderer.invoke("ai:check-mic-permission"),
     liveStart: (docContext: AiDocumentContext) => ipcRenderer.invoke("ai:live-start", docContext),
     liveSendAudio: (base64Pcm16k: string) => ipcRenderer.send("ai:live-audio", base64Pcm16k),
     liveSendText: (text: string) => ipcRenderer.send("ai:live-text", text),

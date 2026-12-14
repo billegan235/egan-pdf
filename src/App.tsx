@@ -176,6 +176,7 @@ export function App() {
   const liveAudioRef = useRef<LiveAudioEngine | null>(null);
   const liveStatusRef = useRef(liveStatus);
   liveStatusRef.current = liveStatus;
+  const liveTogglingRef = useRef(false);
 
   // Toast feedback
   const [toast, setToast] = useState<{ text: string; isError?: boolean } | null>(null);
@@ -920,23 +921,39 @@ export function App() {
 
   const handleToggleLiveVoice = useCallback(async () => {
     if (!window.clearPdf?.ai) return;
-    if (liveStatusRef.current === "connecting" || liveStatusRef.current === "connected") {
-      await stopLiveVoice();
-      return;
-    }
-    if (!aiStatus.configured) {
-      setShowAiBar(true);
-      setShowAiSettingsModal(true);
-      notify("Paste your Gemini API key in AI Settings to use Live Voice.", true);
-      return;
-    }
-
-    setShowAiBar(true);
-    setLiveStatus("connecting");
-    setLiveInputCaption("");
-    setLiveOutputCaption("");
-
+    if (liveTogglingRef.current) return;
+    liveTogglingRef.current = true;
     try {
+      if (liveStatusRef.current === "connecting" || liveStatusRef.current === "connected") {
+        await stopLiveVoice();
+        return;
+      }
+      if (!aiStatus.configured) {
+        setShowAiBar(true);
+        setShowAiSettingsModal(true);
+        notify("Paste your Gemini API key in AI Settings to use Live Voice.", true);
+        return;
+      }
+
+      // Check/request macOS microphone permission cleanly BEFORE Keychain decrypt or WebSocket connect
+      if (window.clearPdf.ai.checkMicPermission) {
+        const micPerm = await window.clearPdf.ai.checkMicPermission();
+        if (!micPerm.ok) {
+          setShowAiBar(true);
+          notify(
+            micPerm.error ||
+              "Microphone permission is required for Live Voice. Enable it in System Settings.",
+            true
+          );
+          return;
+        }
+      }
+
+      setShowAiBar(true);
+      setLiveStatus("connecting");
+      setLiveInputCaption("");
+      setLiveOutputCaption("");
+
       const engine = new LiveAudioEngine();
       liveAudioRef.current = engine;
       const docContext = buildAiDocumentContext();
@@ -958,6 +975,8 @@ export function App() {
         err instanceof Error ? `Mic unavailable: ${err.message}` : "Could not access microphone.",
         true
       );
+    } finally {
+      liveTogglingRef.current = false;
     }
   }, [aiStatus.configured, buildAiDocumentContext, notify, stopLiveVoice]);
 

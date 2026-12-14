@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, session, shell, systemPreferences } from "electron";
 import { AiLiveSessionManager } from "./aiLiveSession";
 import { draftEmailWithAi, runAiCommand, runSignatureAudit, testGeminiConnection } from "./aiService";
 import {
@@ -659,6 +659,34 @@ if (!gotLock) {
       startupPendingPaths.push(filePath);
     }
 
+    session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
+      if (permission === "media") {
+        return process.platform !== "darwin" || systemPreferences.getMediaAccessStatus("microphone") === "granted";
+      }
+      return false;
+    });
+
+    session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
+      if (permission === "media") {
+        if (process.platform === "darwin") {
+          const status = systemPreferences.getMediaAccessStatus("microphone");
+          if (status === "granted") {
+            callback(true);
+            return;
+          }
+          if (status === "denied" || status === "restricted") {
+            callback(false);
+            return;
+          }
+          void systemPreferences.askForMediaAccess("microphone").then(callback).catch(() => callback(false));
+          return;
+        }
+        callback(true);
+        return;
+      }
+      callback(false);
+    });
+
     buildAppMenu();
     registerIpcHandlers();
     createWindow();
@@ -1069,6 +1097,41 @@ function registerIpcHandlers(): void {
   ipcMain.handle("ai:search-local-files", async (_event, query: string) =>
     searchLocalFilesWithAi(query)
   );
+
+  ipcMain.handle("ai:check-mic-permission", async () => {
+    if (process.platform !== "darwin") {
+      return { ok: true, status: "granted" };
+    }
+    const status = systemPreferences.getMediaAccessStatus("microphone");
+    if (status === "granted") {
+      return { ok: true, status };
+    }
+    if (status === "denied" || status === "restricted") {
+      return {
+        ok: false,
+        status,
+        error:
+          "Microphone access is turned off for Egan PDF in System Settings → Privacy & Security → Microphone. Enable it there, or type in the AI bar instead.",
+      };
+    }
+    try {
+      const allowed = await systemPreferences.askForMediaAccess("microphone");
+      return allowed
+        ? { ok: true, status: "granted" }
+        : {
+            ok: false,
+            status: "denied",
+            error:
+              "Microphone permission was declined. You can still type or run Signature Audits in the AI bar.",
+          };
+    } catch (err) {
+      return {
+        ok: false,
+        status,
+        error: err instanceof Error ? err.message : "Could not check microphone access.",
+      };
+    }
+  });
 
   ipcMain.handle("ai:live-start", async (event, docContext: AiDocumentContext) => {
     const win = BrowserWindow.fromWebContents(event.sender);

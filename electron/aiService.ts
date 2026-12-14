@@ -102,11 +102,16 @@ export async function testGeminiConnection(
   try {
     const { GoogleGenAI } = await loadGenAiModule();
     const ai = new GoogleGenAI({ apiKey });
-    await ai.interactions.create({
-      model: GEMINI_MODEL,
-      input: "Reply with OK.",
-      store: false,
-    });
+    await Promise.race([
+      ai.interactions.create({
+        model: GEMINI_MODEL,
+        input: "Reply with OK.",
+        store: false,
+      }),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error("Connection test timed out after 15 seconds.")), 15_000)
+      ),
+    ]);
     return { ok: true, model: GEMINI_MODEL };
   } catch (err) {
     return { ok: false, error: formatGeminiError(err) };

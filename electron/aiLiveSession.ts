@@ -19,8 +19,27 @@ interface ActiveSessionEntry {
   session: LiveSessionHandle;
 }
 
+const LIVE_CONNECT_TIMEOUT_MS = 15_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, timeoutMessage: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(timeoutMessage)), ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
 export class AiLiveSessionManager {
   private sessions = new Map<number, ActiveSessionEntry>();
+  private connectSeq = new Map<number, number>();
 
   private emit(win: BrowserWindow, event: AiLiveEvent): void {
     if (!win.isDestroyed()) {
@@ -33,7 +52,15 @@ export class AiLiveSessionManager {
     docContext: AiDocumentContext
   ): Promise<{ ok: boolean; error?: string }> {
     const winId = win.id;
-    await this.stop(winId);
+    const seq = (this.connectSeq.get(winId) ?? 0) + 1;
+    this.connectSeq.set(winId, seq);
+    await this.stop(winId, false);
+
+    // Yield once so IPC & UI repaint stay smooth before loading SDK / Keychain
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    if (win.isDestroyed() || this.connectSeq.get(winId) !== seq) {
+      return { ok: false, error: "Live Voice start cancelled." };
+    }
 
     const apiKey = loadStoredGeminiApiKey();
     if (!apiKey) {
@@ -50,7 +77,8 @@ export class AiLiveSessionManager {
         httpOptions: { apiVersion: "v1beta" },
       });
 
-      const session = await ai.live.connect({
+      let timedOutOrCancelled = false;
+      const connectPromise = ai.live.connect({
         model: GEMINI_LIVE_MODEL,
         config: {
           responseModalities: [Modality.AUDIO],
@@ -72,26 +100,50 @@ export class AiLiveSessionManager {
         },
         callbacks: {
           onopen: () => {
-            this.emit(win, { type: "status", status: "connected" });
+            if (!timedOutOrCancelled && this.connectSeq.get(winId) === seq) {
+              this.emit(win, { type: "status", status: "connected" });
+            }
           },
           onmessage: (msg) => {
             void this.handleServerMessage(win, msg);
           },
           onerror: (err) => {
+            if (timedOutOrCancelled || this.connectSeq.get(winId) !== seq) return;
             const msgText = formatGeminiError((err as { message?: string })?.message ?? err);
             this.emit(win, { type: "error", message: msgText });
             this.emit(win, { type: "status", status: "error", message: msgText });
           },
           onclose: () => {
-            this.sessions.delete(winId);
-            this.emit(win, { type: "status", status: "closed" });
+            if (this.sessions.get(winId)?.session) {
+              this.sessions.delete(winId);
+            }
+            if (!timedOutOrCancelled && this.connectSeq.get(winId) === seq) {
+              this.emit(win, { type: "status", status: "closed" });
+            }
           },
         },
       });
 
-      if (win.isDestroyed()) {
+      const session = await withTimeout(
+        connectPromise,
+        LIVE_CONNECT_TIMEOUT_MS,
+        "Timed out connecting to Gemini Live Voice. Check your internet connection and try again."
+      ).catch((err) => {
+        timedOutOrCancelled = true;
+        void connectPromise.then((late) => {
+          try {
+            late.close();
+          } catch {
+            // ignore late close
+          }
+        }).catch(() => {});
+        throw err;
+      });
+
+      if (win.isDestroyed() || this.connectSeq.get(winId) !== seq) {
+        timedOutOrCancelled = true;
         session.close();
-        return { ok: false, error: "Window closed" };
+        return { ok: false, error: "Cancelled" };
       }
 
       this.sessions.set(winId, { win, session });
@@ -295,7 +347,10 @@ export class AiLiveSessionManager {
     }
   }
 
-  async stop(winId: number): Promise<void> {
+  async stop(winId: number, bumpSeq = true): Promise<void> {
+    if (bumpSeq) {
+      this.connectSeq.set(winId, (this.connectSeq.get(winId) ?? 0) + 1);
+    }
     const entry = this.sessions.get(winId);
     if (!entry) return;
     this.sessions.delete(winId);

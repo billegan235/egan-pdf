@@ -335,6 +335,11 @@ export interface ClearPdfBridge {
       matches: AiLocalFileMatch[];
       error?: string;
     }>;
+    checkMicPermission: () => Promise<{
+      ok: boolean;
+      status: string;
+      error?: string;
+    }>;
     liveStart: (docContext: AiDocumentContext) => Promise<{ ok: boolean; error?: string }>;
     liveSendAudio: (base64Pcm16k: string) => void;
     liveSendText: (text: string) => void;

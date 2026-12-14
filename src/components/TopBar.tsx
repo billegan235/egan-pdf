@@ -195,21 +195,17 @@ export const TopBar: React.FC<TopBarProps> = ({
   };
 
   const renderAiPill = () => (
-    <div
-      className={`h-8 flex items-center border overflow-hidden divide-x divide-[#c4a265]/30 shrink-0 ${
-        showAiBar
-          ? "bg-[#c4a265]/25 border-[#c4a265]"
-          : "bg-[#c4a265]/15 border-[#c4a265]/45"
-      }`}
-    >
+    <div className="flex items-center gap-1 shrink-0">
       <button
         onClick={() => {
           setOpenMenu(null);
           onToggleAiBar();
         }}
-        title="Open Smart AI Command Bar (⌘K)"
-        className={`h-full px-2 flex items-center gap-1 text-xs font-semibold leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
-          showAiBar ? "bg-[#c4a265] text-[#0c1f33]" : "hover:bg-[#c4a265]/25 text-[#f3dfb8]"
+        title="Open Smart AI Text & Signature Audit Bar (⌘K — no mic needed)"
+        className={`h-8 px-2.5 flex items-center gap-1.5 border text-xs font-semibold leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
+          showAiBar
+            ? "bg-[#c4a265] border-[#c4a265] text-[#0c1f33]"
+            : "bg-[#c4a265]/15 hover:bg-[#c4a265]/25 border-[#c4a265]/45 text-[#f3dfb8]"
         }`}
       >
         <Wand2
@@ -224,12 +220,12 @@ export const TopBar: React.FC<TopBarProps> = ({
           setOpenMenu(null);
           onToggleLiveVoice();
         }}
-        title={liveVoiceActive ? "Stop Live Gemini Voice" : "Talk with Live Gemini Voice"}
+        title={liveVoiceActive ? "Stop Live Gemini Voice" : "Talk Live with Gemini Voice (uses microphone)"}
         aria-label="Live Voice Mic"
-        className={`h-full px-2 flex items-center justify-center transition cursor-pointer ${
+        className={`h-8 px-2 flex items-center justify-center border transition cursor-pointer ${
           liveVoiceActive
-            ? "bg-[#8f3d32] text-[#fffaf3] animate-pulse"
-            : "hover:bg-[#c4a265]/25 text-[#c4a265] hover:text-[#fffaf3]"
+            ? "bg-[#8f3d32] border-[#c4a265] text-[#fffaf3] animate-pulse"
+            : "bg-[#16304a] hover:bg-[#1e3f60] border-[#c4a265]/40 text-[#c4a265] hover:text-[#fffaf3]"
         }`}
       >
         <Mic className="w-3.5 h-3.5 shrink-0" />

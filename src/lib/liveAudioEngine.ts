@@ -57,9 +57,11 @@ export class LiveAudioEngine {
   private outputCtx: AudioContext | null = null;
   private nextPlayTime = 0;
   private activeSources = new Set<AudioBufferSourceNode>();
+  private micRequestSeq = 0;
 
   async startMic(onChunk: (base64Pcm16k: string) => void): Promise<void> {
-    this.stopMic();
+    const seq = ++this.micRequestSeq;
+    this.stopMic(false);
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         echoCancellation: true,
@@ -68,10 +70,27 @@ export class LiveAudioEngine {
         channelCount: 1,
       },
     });
+    if (seq !== this.micRequestSeq) {
+      for (const track of stream.getTracks()) track.stop();
+      return;
+    }
     this.micStream = stream;
 
     const inputCtx = new AudioContext();
+    if (seq !== this.micRequestSeq) {
+      void inputCtx.close().catch(() => {});
+      for (const track of stream.getTracks()) track.stop();
+      this.micStream = null;
+      return;
+    }
     this.inputCtx = inputCtx;
+    if (inputCtx.state === "suspended") {
+      await inputCtx.resume().catch(() => {});
+    }
+    if (seq !== this.micRequestSeq) {
+      this.stopMic(false);
+      return;
+    }
     const source = inputCtx.createMediaStreamSource(stream);
     this.sourceNode = source;
 
@@ -153,7 +172,10 @@ export class LiveAudioEngine {
     }
   }
 
-  private stopMic(): void {
+  private stopMic(invalidatePending = true): void {
+    if (invalidatePending) {
+      this.micRequestSeq += 1;
+    }
     this.bufferedSamples = [];
     if (this.processorNode) {
       try {
