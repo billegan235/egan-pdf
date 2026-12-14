@@ -313,23 +313,23 @@ export const EncompassDrawer: React.FC<EncompassDrawerProps> = ({
   };
 
   return (
-    <aside className="w-96 shrink-0 bg-slate-900 border-l border-slate-800 flex flex-col h-full select-none">
+    <aside className="w-96 shrink-0 bg-[#fffaf3] border-l border-[#cfc4b3] flex flex-col h-full select-none text-[#1c1915]">
       {/* Header */}
-      <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+      <div className="px-4 py-3 bg-[#0c1f33] border-b border-[#c4a265]/40 flex items-center justify-between text-[#fffaf3]">
         <div className="flex items-center gap-2">
-          <Building2 className="w-4 h-4 text-sky-400" />
-          <span className="text-sm font-semibold text-slate-100">Encompass eFolder</span>
+          <Building2 className="w-4 h-4 text-[#c4a265]" />
+          <span className="font-egan-display text-sm font-semibold">Encompass eFolder</span>
         </div>
         <button
           onClick={onClose}
-          className="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-slate-200 cursor-pointer"
+          className="p-1 hover:bg-[#16304a] text-[#cfc4b3] hover:text-[#fffaf3] cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
       {/* Tabs */}
-      <div className="px-3 pt-2 flex gap-1 border-b border-slate-800">
+      <div className="px-3 pt-2 flex gap-1 bg-[#ede6d9] border-b border-[#cfc4b3]">
         {[
           { id: "browse", label: "Browse Files" },
           { id: "save", label: "Save to eFolder", disabled: !hasOpenDocument },
@@ -339,10 +339,10 @@ export const EncompassDrawer: React.FC<EncompassDrawerProps> = ({
             key={t.id}
             disabled={t.disabled}
             onClick={() => setTab(t.id as typeof tab)}
-            className={`px-3 py-2 text-xs font-medium border-b-2 transition cursor-pointer disabled:opacity-35 disabled:pointer-events-none ${
+            className={`px-3 py-2 text-xs font-semibold border-b-2 transition cursor-pointer disabled:opacity-35 disabled:pointer-events-none ${
               tab === t.id
-                ? "border-sky-500 text-sky-400"
-                : "border-transparent text-slate-400 hover:text-slate-200"
+                ? "border-[#0c1f33] text-[#0c1f33] bg-[#fffaf3]"
+                : "border-transparent text-[#6b6459] hover:text-[#1c1915]"
             }`}
           >
             {t.label}
@@ -354,51 +354,51 @@ export const EncompassDrawer: React.FC<EncompassDrawerProps> = ({
         {tab === "browse" && (
           <div className="space-y-4">
             {!configured ? (
-              <div className="p-4 rounded-xl bg-slate-800/70 border border-slate-700 text-center space-y-2.5">
-                <KeyRound className="w-6 h-6 text-sky-400 mx-auto" />
-                <p className="text-xs text-slate-300">
+              <div className="p-4 bg-[#f6f1e8] border border-[#cfc4b3] text-center space-y-2.5">
+                <KeyRound className="w-6 h-6 text-[#a67c3d] mx-auto" />
+                <p className="text-xs text-[#6b6459]">
                   Connect your Encompass API credentials to browse and save eFolder PDFs directly.
                 </p>
                 <button
                   onClick={() => setTab("settings")}
-                  className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-medium cursor-pointer"
+                  className="px-3 py-1.5 bg-[#0c1f33] hover:bg-[#16304a] text-[#fffaf3] text-xs font-medium cursor-pointer"
                 >
                   Enter API Keys
                 </button>
               </div>
             ) : selectedLoan ? (
               <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#d9d0c2]">
                   <button
                     onClick={() => setSelectedLoan(null)}
-                    className="flex items-center gap-1 text-xs text-sky-400 hover:underline cursor-pointer"
+                    className="flex items-center gap-1 text-xs font-semibold text-[#85602e] hover:text-[#0c1f33] hover:underline cursor-pointer"
                   >
                     <ChevronLeft className="w-3.5 h-3.5" />
                     <span>All Loans</span>
                   </button>
                   <div className="text-right min-w-0">
-                    <div className="text-xs font-semibold text-slate-100 truncate">
+                    <div className="text-xs font-semibold text-[#0c1f33] truncate">
                       {selectedLoan.borrowerName}
                     </div>
-                    <div className="text-[11px] text-slate-400">
+                    <div className="text-[11px] text-[#6b6459]">
                       Loan #{selectedLoan.loanNumber || selectedLoan.loanGuid.slice(0, 8)}
                     </div>
                   </div>
                 </div>
 
                 {browseError && (
-                  <div className="p-2.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-xs text-rose-300">
+                  <div className="p-2.5 bg-[#8f3d32]/10 border border-[#8f3d32]/40 text-xs text-[#8f3d32]">
                     {browseError}
                   </div>
                 )}
 
                 {loadingEfolder ? (
-                  <div className="py-10 text-center text-xs text-slate-400 space-y-2">
-                    <Loader2 className="w-5 h-5 animate-spin text-sky-400 mx-auto" />
+                  <div className="py-10 text-center text-xs text-[#6b6459] space-y-2">
+                    <Loader2 className="w-5 h-5 animate-spin text-[#a67c3d] mx-auto" />
                     <p>Loading eFolder documents…</p>
                   </div>
                 ) : attachments.length === 0 ? (
-                  <div className="py-8 text-center text-xs text-slate-400">
+                  <div className="py-8 text-center text-xs text-[#6b6459]">
                     No attachments found in this loan&apos;s eFolder.
                   </div>
                 ) : (
@@ -406,15 +406,15 @@ export const EncompassDrawer: React.FC<EncompassDrawerProps> = ({
                     {attachments.map((att) => (
                       <div
                         key={att.id}
-                        className="p-2.5 rounded-xl bg-slate-800/60 border border-slate-700/80 space-y-2"
+                        className="p-2.5 bg-[#f6f1e8] border border-[#cfc4b3] space-y-2"
                       >
                         <div className="flex items-start gap-2">
-                          <FileText className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+                          <FileText className="w-4 h-4 text-[#a67c3d] shrink-0 mt-0.5" />
                           <div className="min-w-0 flex-1">
-                            <div className="text-xs font-medium text-slate-100 truncate" title={att.title}>
+                            <div className="text-xs font-semibold text-[#1c1915] truncate" title={att.title}>
                               {att.title}
                             </div>
-                            <div className="text-[11px] text-slate-400 truncate">
+                            <div className="text-[11px] text-[#6b6459] truncate">
                               {att.documentTitle ? `${att.documentTitle} · ` : "Unassigned · "}
                               {formatSize(att.fileSize)}
                             </div>
@@ -424,12 +424,12 @@ export const EncompassDrawer: React.FC<EncompassDrawerProps> = ({
                           <button
                             onClick={() => handleDownloadAndUse(att, "open")}
                             disabled={downloadingId === att.id}
-                            className="flex-1 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-[11px] font-medium flex items-center justify-center gap-1 cursor-pointer"
+                            className="flex-1 py-1.5 bg-[#0c1f33] hover:bg-[#16304a] disabled:opacity-50 text-[#fffaf3] text-[11px] font-medium flex items-center justify-center gap-1 cursor-pointer"
                           >
                             {downloadingId === att.id ? (
                               <Loader2 className="w-3 h-3 animate-spin" />
                             ) : (
-                              <FolderOpen className="w-3 h-3" />
+                              <FolderOpen className="w-3 h-3 text-[#c4a265]" />
                             )}
                             <span>Open</span>
                           </button>
@@ -437,10 +437,10 @@ export const EncompassDrawer: React.FC<EncompassDrawerProps> = ({
                             <button
                               onClick={() => handleDownloadAndUse(att, "assemble")}
                               disabled={downloadingId === att.id}
-                              className="py-1.5 px-2.5 rounded-lg bg-slate-700 hover:bg-slate-600 disabled:opacity-50 text-slate-200 text-[11px] font-medium flex items-center gap-1 cursor-pointer"
+                              className="py-1.5 px-2.5 bg-[#fffaf3] hover:bg-[#ede6d9] border border-[#cfc4b3] disabled:opacity-50 text-[#1c1915] text-[11px] font-medium flex items-center gap-1 cursor-pointer"
                               title="Pull pages from this file into your current PDF"
                             >
-                              <Layers className="w-3 h-3" />
+                              <Layers className="w-3 h-3 text-[#85602e]" />
                               <span>+ Assemble</span>
                             </button>
                           )}
@@ -456,7 +456,7 @@ export const EncompassDrawer: React.FC<EncompassDrawerProps> = ({
                   <select
                     value={selectedFolder}
                     onChange={(e) => setSelectedFolder(e.target.value)}
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-100"
+                    className="w-full px-2.5 py-1.5 bg-[#f6f1e8] border border-[#cfc4b3] text-xs text-[#1c1915]"
                   >
                     <option value="ALL">All Folders</option>
                     {folders.map((f) => (
@@ -471,24 +471,24 @@ export const EncompassDrawer: React.FC<EncompassDrawerProps> = ({
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
                       placeholder="Borrower last name or loan #…"
-                      className="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-sky-500"
+                      className="flex-1 px-2.5 py-1.5 bg-[#f6f1e8] border border-[#cfc4b3] text-xs text-[#1c1915] focus:outline-none focus:border-[#0c1f33]"
                     />
                     <button
                       type="submit"
                       disabled={searching}
-                      className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-medium flex items-center gap-1 cursor-pointer"
+                      className="px-3 py-1.5 bg-[#0c1f33] hover:bg-[#16304a] text-[#fffaf3] text-xs font-medium flex items-center gap-1 cursor-pointer"
                     >
                       {searching ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
                       ) : (
-                        <Search className="w-3.5 h-3.5" />
+                        <Search className="w-3.5 h-3.5 text-[#c4a265]" />
                       )}
                     </button>
                   </div>
                 </form>
 
                 {browseError && (
-                  <div className="p-2.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-xs text-rose-300">
+                  <div className="p-2.5 bg-[#8f3d32]/10 border border-[#8f3d32]/40 text-xs text-[#8f3d32]">
                     {browseError}
                   </div>
                 )}
@@ -498,22 +498,22 @@ export const EncompassDrawer: React.FC<EncompassDrawerProps> = ({
                     <button
                       key={loan.loanGuid}
                       onClick={() => setSelectedLoan(loan)}
-                      className="w-full text-left p-2.5 rounded-xl bg-slate-800/60 hover:bg-slate-800 border border-slate-700/80 hover:border-sky-500/50 transition cursor-pointer"
+                      className="w-full text-left p-2.5 bg-[#f6f1e8] hover:bg-[#ede6d9] border border-[#cfc4b3] hover:border-[#a67c3d] transition cursor-pointer"
                     >
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-slate-100">
+                        <span className="text-xs font-semibold text-[#0c1f33]">
                           {loan.borrowerName}
                         </span>
-                        <span className="text-[11px] text-sky-400">#{loan.loanNumber}</span>
+                        <span className="text-[11px] font-mono text-[#85602e]">#{loan.loanNumber}</span>
                       </div>
-                      <div className="mt-0.5 text-[11px] text-slate-400">
+                      <div className="mt-0.5 text-[11px] text-[#6b6459]">
                         {loan.loanFolder}
                         {loan.milestone ? ` · ${loan.milestone}` : ""}
                       </div>
                     </button>
                   ))}
                   {loans.length === 0 && !searching && (
-                    <p className="text-xs text-slate-500 text-center py-6">
+                    <p className="text-xs text-[#6b6459] text-center py-6">
                       Search by borrower last name, loan number, or folder to browse eFolder files.
                     </p>
                   )}
@@ -526,33 +526,33 @@ export const EncompassDrawer: React.FC<EncompassDrawerProps> = ({
         {tab === "save" && (
           <div className="space-y-4">
             {!configured ? (
-              <div className="p-4 rounded-xl bg-slate-800/70 border border-slate-700 text-center space-y-2">
-                <p className="text-xs text-slate-300">Configure Encompass API keys first.</p>
+              <div className="p-4 bg-[#f6f1e8] border border-[#cfc4b3] text-center space-y-2">
+                <p className="text-xs text-[#6b6459]">Configure Encompass API keys first.</p>
                 <button
                   onClick={() => setTab("settings")}
-                  className="px-3 py-1.5 rounded-lg bg-sky-600 text-white text-xs cursor-pointer"
+                  className="px-3 py-1.5 bg-[#0c1f33] text-[#fffaf3] text-xs font-medium cursor-pointer"
                 >
                   Open API Keys
                 </button>
               </div>
             ) : !selectedLoan ? (
-              <div className="p-4 rounded-xl bg-slate-800/70 border border-slate-700 text-center space-y-2">
-                <p className="text-xs text-slate-300">
+              <div className="p-4 bg-[#f6f1e8] border border-[#cfc4b3] text-center space-y-2">
+                <p className="text-xs text-[#6b6459]">
                   Pick a loan in &ldquo;Browse Files&rdquo; first so we know which eFolder to save into.
                 </p>
                 <button
                   onClick={() => setTab("browse")}
-                  className="px-3 py-1.5 rounded-lg bg-sky-600 text-white text-xs cursor-pointer"
+                  className="px-3 py-1.5 bg-[#0c1f33] text-[#fffaf3] text-xs font-medium cursor-pointer"
                 >
                   Select a Loan
                 </button>
               </div>
             ) : (
               <>
-                <div className="p-3 rounded-xl bg-slate-800/70 border border-slate-700 flex items-center justify-between gap-2">
+                <div className="p-3 bg-[#f6f1e8] border border-[#cfc4b3] flex items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-[11px] text-slate-400">Target Loan</div>
-                    <div className="text-xs font-semibold text-slate-100 truncate">
+                    <div className="text-[11px] text-[#6b6459]">Target Loan</div>
+                    <div className="text-xs font-semibold text-[#0c1f33] truncate">
                       {selectedLoan.borrowerName} (#{selectedLoan.loanNumber})
                     </div>
                   </div>
@@ -562,35 +562,35 @@ export const EncompassDrawer: React.FC<EncompassDrawerProps> = ({
                       setSelectedLoan(null);
                       setTab("browse");
                     }}
-                    className="shrink-0 text-[11px] text-sky-400 hover:underline cursor-pointer"
+                    className="shrink-0 text-[11px] font-semibold text-[#85602e] hover:underline cursor-pointer"
                   >
                     Change Loan
                   </button>
                 </div>
 
                 {pendingCompressedUploadBytes && (
-                  <div className="p-2.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-xs text-emerald-300">
+                  <div className="p-2.5 bg-[#2f5d50]/10 border border-[#2f5d50]/35 text-xs text-[#2f5d50]">
                     Uploading your newly compressed PDF ({formatSize(pendingCompressedUploadBytes.byteLength)}).
                   </div>
                 )}
 
                 <div>
-                  <label className="block text-[11px] text-slate-400 mb-1">Attachment Title</label>
+                  <label className="block text-[11px] text-[#6b6459] mb-1">Attachment Title</label>
                   <input
                     type="text"
                     value={uploadTitle}
                     onChange={(e) => setUploadTitle(e.target.value)}
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-100"
+                    className="w-full px-2.5 py-1.5 bg-[#f6f1e8] border border-[#cfc4b3] text-xs text-[#1c1915]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] text-slate-400 mb-1">Filename</label>
+                  <label className="block text-[11px] text-[#6b6459] mb-1">Filename</label>
                   <input
                     type="text"
                     value={uploadFilename}
                     onChange={(e) => setUploadFilename(e.target.value)}
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-100"
+                    className="w-full px-2.5 py-1.5 bg-[#f6f1e8] border border-[#cfc4b3] text-xs text-[#1c1915]"
                   />
                 </div>
 
@@ -612,26 +612,27 @@ export const EncompassDrawer: React.FC<EncompassDrawerProps> = ({
                 />
 
                 {!pendingCompressedUploadBytes && (
-                  <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer pt-1">
+                  <label className="flex items-center gap-2 text-xs text-[#1c1915] cursor-pointer pt-1">
                     <input
                       type="checkbox"
                       checked={compressBeforeUpload}
                       onChange={(e) => setCompressBeforeUpload(e.target.checked)}
+                      className="accent-[#2f5d50]"
                     />
                     <span>Auto-compress under 10 MB before uploading</span>
                   </label>
                 )}
 
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-[#6b6459]">
                   Non-destructive: adds a new attachment so your original audit trail stays untouched.
                 </p>
 
                 {uploadResult && (
                   <div
-                    className={`p-3 rounded-xl border text-xs space-y-2 ${
+                    className={`p-3 border text-xs space-y-2 ${
                       uploadResult.ok
-                        ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-                        : "bg-rose-500/15 border-rose-500/40 text-rose-300"
+                        ? "bg-[#2f5d50]/10 border-[#2f5d50]/40 text-[#2f5d50]"
+                        : "bg-[#8f3d32]/10 border-[#8f3d32]/40 text-[#8f3d32]"
                     }`}
                   >
                     <div className="flex items-start gap-2">
@@ -645,9 +646,9 @@ export const EncompassDrawer: React.FC<EncompassDrawerProps> = ({
                     {uploadResult.locked && (
                       <button
                         onClick={() => executeUpload(true)}
-                        className="w-full py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-medium cursor-pointer"
+                        className="w-full py-1.5 bg-[#a67c3d] hover:bg-[#85602e] text-[#fffaf3] text-xs font-medium cursor-pointer"
                       >
-                        Loan Locked — Save to Unassigned Files Instead
+                        Loan Locked &mdash; Save to Unassigned Files Instead
                       </button>
                     )}
                   </div>
@@ -656,7 +657,7 @@ export const EncompassDrawer: React.FC<EncompassDrawerProps> = ({
                 <button
                   onClick={() => executeUpload(false)}
                   disabled={uploading}
-                  className="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="w-full py-2 bg-[#2f5d50] hover:bg-[#244a3f] disabled:opacity-40 text-[#fffaf3] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   {uploading ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -672,67 +673,67 @@ export const EncompassDrawer: React.FC<EncompassDrawerProps> = ({
 
         {tab === "settings" && (
           <form onSubmit={handleSaveAndTestCreds} className="space-y-3">
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-[#6b6459]">
               Credentials are encrypted locally using {navigator.platform.includes("Mac") ? "macOS Keychain" : "Windows DPAPI"} and never sent anywhere except Encompass.
             </p>
             <div>
-              <label className="block text-[11px] text-slate-400 mb-1">Instance ID</label>
+              <label className="block text-[11px] text-[#6b6459] mb-1">Instance ID</label>
               <input
                 type="text"
                 required
                 value={instanceId}
                 onChange={(e) => setInstanceId(e.target.value)}
                 placeholder="BE11223344"
-                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-100"
+                className="w-full px-2.5 py-1.5 bg-[#f6f1e8] border border-[#cfc4b3] text-xs text-[#1c1915]"
               />
             </div>
             <div>
-              <label className="block text-[11px] text-slate-400 mb-1">API Client ID</label>
+              <label className="block text-[11px] text-[#6b6459] mb-1">API Client ID</label>
               <input
                 type="text"
                 required
                 value={clientId}
                 onChange={(e) => setClientId(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-100"
+                className="w-full px-2.5 py-1.5 bg-[#f6f1e8] border border-[#cfc4b3] text-xs text-[#1c1915]"
               />
             </div>
             <div>
-              <label className="block text-[11px] text-slate-400 mb-1">API Client Secret</label>
+              <label className="block text-[11px] text-[#6b6459] mb-1">API Client Secret</label>
               <input
                 type="password"
                 required
                 value={clientSecret}
                 onChange={(e) => setClientSecret(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-100"
+                className="w-full px-2.5 py-1.5 bg-[#f6f1e8] border border-[#cfc4b3] text-xs text-[#1c1915]"
               />
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Username (optional)</label>
+                <label className="block text-[11px] text-[#6b6459] mb-1">Username (optional)</label>
                 <input
                   type="text"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-100"
+                  className="w-full px-2.5 py-1.5 bg-[#f6f1e8] border border-[#cfc4b3] text-xs text-[#1c1915]"
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Password (optional)</label>
+                <label className="block text-[11px] text-[#6b6459] mb-1">Password (optional)</label>
                 <input
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-100"
+                  className="w-full px-2.5 py-1.5 bg-[#f6f1e8] border border-[#cfc4b3] text-xs text-[#1c1915]"
                 />
               </div>
             </div>
 
             {credMessage && (
               <div
-                className={`p-2.5 rounded-lg border text-xs ${
+                className={`p-2.5 border text-xs ${
                   credMessage.ok
-                    ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-                    : "bg-rose-500/15 border-rose-500/40 text-rose-300"
+                    ? "bg-[#2f5d50]/10 border-[#2f5d50]/40 text-[#2f5d50]"
+                    : "bg-[#8f3d32]/10 border-[#8f3d32]/40 text-[#8f3d32]"
                 }`}
               >
                 {credMessage.text}
@@ -743,7 +744,7 @@ export const EncompassDrawer: React.FC<EncompassDrawerProps> = ({
               <button
                 type="submit"
                 disabled={credSaving}
-                className="flex-1 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-medium cursor-pointer"
+                className="flex-1 py-2 bg-[#0c1f33] hover:bg-[#16304a] disabled:opacity-50 text-[#fffaf3] text-xs font-semibold cursor-pointer"
               >
                 {credSaving ? "Testing…" : "Save & Test Connection"}
               </button>
@@ -756,7 +757,7 @@ export const EncompassDrawer: React.FC<EncompassDrawerProps> = ({
                     onStatusChange(false);
                     setCredMessage({ ok: true, text: "Saved credentials cleared." });
                   }}
-                  className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-rose-600/30 text-slate-300 hover:text-rose-300 text-xs cursor-pointer"
+                  className="px-3 py-2 bg-[#ede6d9] hover:bg-[#8f3d32] border border-[#cfc4b3] text-[#1c1915] hover:text-[#fffaf3] text-xs cursor-pointer"
                 >
                   Clear
                 </button>

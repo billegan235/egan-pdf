@@ -6,10 +6,16 @@ body,
   height: 100%;
   margin: 0;
   overflow: hidden;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
+  background-color: #f6f1e8;
+  color: #1c1915;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
 
-/* Crisp custom scrollbars */
+.font-egan-display {
+  font-family: Georgia, "Iowan Old Style", "Palatino Linotype", "Book Antiqua", serif;
+}
+
+/* Warm stone scrollbars */
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
@@ -20,16 +26,83 @@ body,
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.35);
+  background: rgba(12, 31, 51, 0.24);
   border-radius: 9999px;
   border: 2px solid transparent;
   background-clip: content-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.55);
+  background: rgba(12, 31, 51, 0.42);
   border: 2px solid transparent;
   background-clip: content-box;
+}
+
+/* Chrome-style browser document tab strip */
+.chrome-tab-bar {
+  background: #dfd6c7;
+  border-color: #cfc4b3;
+}
+
+.chrome-doc-tab {
+  position: relative;
+  border-radius: 9px 9px 0 0;
+  border: 1px solid transparent;
+  border-bottom: none;
+  color: #6b6459;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.chrome-doc-tab + .chrome-doc-tab::before {
+  content: "";
+  position: absolute;
+  left: -2px;
+  top: 7px;
+  bottom: 7px;
+  width: 1px;
+  background: rgba(12, 31, 51, 0.16);
+  transition: opacity 0.12s ease;
+}
+
+.chrome-doc-tab:not(.is-active):hover {
+  background: #ebe4d6;
+  color: #1c1915;
+}
+
+.chrome-doc-tab.is-active {
+  margin-bottom: -1px;
+  z-index: 10;
+  background: #fffaf3;
+  color: #1c1915;
+  border-color: #cfc4b3;
+  border-bottom: 1px solid #fffaf3;
+  box-shadow: inset 0 2px 0 #c4a265, 0 -2px 8px rgba(12, 31, 51, 0.08);
+}
+
+.chrome-doc-tab.is-active::before,
+.chrome-doc-tab.is-active + .chrome-doc-tab::before,
+.chrome-doc-tab:hover::before,
+.chrome-doc-tab:hover + .chrome-doc-tab::before {
+  opacity: 0;
+}
+
+/* Prominent Burnished Gold Undo controls */
+.undo-prominent-btn {
+  background: #c4a265;
+  color: #0c1f33;
+  font-weight: 700;
+}
+
+.undo-prominent-btn:hover:not(:disabled):not(.is-empty) {
+  background: #d1b277;
+}
+
+.undo-prominent-btn.is-empty,
+.undo-prominent-btn:disabled {
+  background: rgba(196, 162, 101, 0.16);
+  color: inherit;
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .no-scrollbar::-webkit-scrollbar {

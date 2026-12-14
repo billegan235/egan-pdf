@@ -181,25 +181,25 @@ export const OutlookDrawer: React.FC<OutlookDrawerProps> = ({
   };
 
   return (
-    <aside className="w-96 shrink-0 border-l border-slate-800 bg-slate-900/95 flex flex-col min-h-0 select-none">
+    <aside className="w-96 shrink-0 border-l border-[#cfc4b3] bg-[#fffaf3] flex flex-col min-h-0 select-none text-[#1c1915]">
       {/* Header */}
-      <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
+      <div className="px-4 py-3 bg-[#0c1f33] border-b border-[#c4a265]/40 flex items-center justify-between gap-2 text-[#fffaf3]">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="w-7 h-7 rounded-lg bg-sky-500/15 border border-sky-500/30 flex items-center justify-center shrink-0">
-            <Inbox className="w-4 h-4 text-sky-400" />
+          <div className="w-7 h-7 bg-[#16304a] border border-[#c4a265]/45 flex items-center justify-center shrink-0">
+            <Inbox className="w-4 h-4 text-[#c4a265]" />
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-semibold text-slate-100 truncate">
+            <div className="font-egan-display text-xs font-semibold truncate">
               Outlook Inbox &amp; Attachments
             </div>
-            <div className="text-[11px] text-slate-400 truncate">
+            <div className="text-[11px] text-[#cfc4b3] truncate">
               {status.connected ? status.email : "Microsoft 365 Work Login"}
             </div>
           </div>
         </div>
         <button
           onClick={onClose}
-          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-pointer"
+          className="p-1.5 text-[#cfc4b3] hover:text-[#fffaf3] hover:bg-[#16304a] cursor-pointer"
           title="Close Outlook drawer"
         >
           <X className="w-4 h-4" />
@@ -209,17 +209,17 @@ export const OutlookDrawer: React.FC<OutlookDrawerProps> = ({
       {/* Body */}
       {!status.connected ? (
         <div className="p-5 flex-1 overflow-y-auto space-y-4">
-          <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-4 space-y-3">
+          <div className="bg-[#f6f1e8] border border-[#cfc4b3] p-4 space-y-3">
             <div className="flex items-start gap-2.5">
-              <Mail className="w-5 h-5 text-sky-400 shrink-0 mt-0.5" />
+              <Mail className="w-5 h-5 text-[#85602e] shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <div className="text-xs font-semibold text-slate-100">
+                <div className="text-xs font-semibold text-[#0c1f33]">
                   Search Emails &amp; Pull Attachments Straight Into PDFs
                 </div>
-                <p className="text-[11px] text-slate-400 leading-relaxed">
-                  Find signed contracts, addendums, or borrower docs anywhere in your inbox—even
-                  months back—without saving them to Downloads first. Uses your{" "}
-                  <strong className="text-slate-200">Egan Financial Group</strong> work login (no API
+                <p className="text-[11px] text-[#6b6459] leading-relaxed">
+                  Find signed contracts, addendums, or borrower docs anywhere in your inbox&mdash;even
+                  months back&mdash;without saving them to Downloads first. Uses your{" "}
+                  <strong className="text-[#1c1915]">Egan Financial Group</strong> work login (no API
                   keys to type).
                 </p>
               </div>
@@ -228,7 +228,7 @@ export const OutlookDrawer: React.FC<OutlookDrawerProps> = ({
             <button
               onClick={() => void handleSignIn()}
               disabled={signingIn}
-              className="w-full h-10 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-2 transition cursor-pointer"
+              className="w-full h-10 bg-[#0c1f33] hover:bg-[#16304a] border border-[#c4a265] disabled:opacity-50 text-[#fffaf3] text-xs font-semibold flex items-center justify-center gap-2 transition cursor-pointer"
             >
               {signingIn ? (
                 <>
@@ -237,7 +237,7 @@ export const OutlookDrawer: React.FC<OutlookDrawerProps> = ({
                 </>
               ) : (
                 <>
-                  <ShieldCheck className="w-4 h-4" />
+                  <ShieldCheck className="w-4 h-4 text-[#c4a265]" />
                   <span>Sign in with Microsoft 365</span>
                 </>
               )}
@@ -245,15 +245,15 @@ export const OutlookDrawer: React.FC<OutlookDrawerProps> = ({
           </div>
 
           {error && (
-            <div className="rounded-xl bg-rose-950/60 border border-rose-500/40 p-3 space-y-2 text-xs text-rose-200">
+            <div className="bg-[#8f3d32]/10 border border-[#8f3d32]/40 p-3 space-y-2 text-xs text-[#8f3d32]">
               <div className="flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                <AlertTriangle className="w-4 h-4 text-[#8f3d32] shrink-0 mt-0.5" />
                 <span>{error}</span>
               </div>
               {setupHint && (
-                <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-700 text-[11px] text-slate-300 leading-relaxed space-y-2">
+                <div className="p-2.5 bg-[#fffaf3] border border-[#cfc4b3] text-[11px] text-[#1c1915] leading-relaxed space-y-2">
                   <div>
-                    <strong className="text-sky-300">One-time team setup note:</strong> {setupHint}
+                    <strong className="text-[#0c1f33]">One-time team setup note:</strong> {setupHint}
                   </div>
                   <a
                     href={`https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationMenuBlade/~/Authentication/appId/${encodeURIComponent(
@@ -261,7 +261,7 @@ export const OutlookDrawer: React.FC<OutlookDrawerProps> = ({
                     )}`}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/40 text-sky-300 font-medium transition"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#ede6d9] hover:bg-[#dfd6c7] border border-[#cfc4b3] text-[#0c1f33] font-medium transition"
                   >
                     <span>Open Entra Authentication Settings</span>
                     <ExternalLink className="w-3 h-3" />
@@ -272,11 +272,11 @@ export const OutlookDrawer: React.FC<OutlookDrawerProps> = ({
           )}
 
           {/* Optional collapsed override for custom tenant/app ID */}
-          <div className="pt-2 border-t border-slate-800/80">
+          <div className="pt-2 border-t border-[#d9d0c2]">
             <button
               type="button"
               onClick={() => setShowAdvanced((v) => !v)}
-              className="flex items-center gap-1.5 text-[11px] text-slate-400 hover:text-slate-200 cursor-pointer"
+              className="flex items-center gap-1.5 text-[11px] text-[#6b6459] hover:text-[#1c1915] cursor-pointer"
             >
               {showAdvanced ? (
                 <ChevronDown className="w-3.5 h-3.5" />
@@ -289,21 +289,21 @@ export const OutlookDrawer: React.FC<OutlookDrawerProps> = ({
             {showAdvanced && (
               <div className="mt-3 space-y-2.5 text-xs">
                 <div>
-                  <label className="block text-[11px] text-slate-400 mb-1">Tenant ID</label>
+                  <label className="block text-[11px] text-[#6b6459] mb-1">Tenant ID</label>
                   <input
                     type="text"
                     value={customTenantId}
                     onChange={(e) => setCustomTenantId(e.target.value)}
-                    className="w-full h-8 px-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-sky-500"
+                    className="w-full h-8 px-2.5 bg-[#f6f1e8] border border-[#cfc4b3] text-xs text-[#1c1915] focus:outline-none focus:border-[#0c1f33]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-slate-400 mb-1">Client / App ID</label>
+                  <label className="block text-[11px] text-[#6b6459] mb-1">Client / App ID</label>
                   <input
                     type="text"
                     value={customClientId}
                     onChange={(e) => setCustomClientId(e.target.value)}
-                    className="w-full h-8 px-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-sky-500"
+                    className="w-full h-8 px-2.5 bg-[#f6f1e8] border border-[#cfc4b3] text-xs text-[#1c1915] focus:outline-none focus:border-[#0c1f33]"
                   />
                 </div>
               </div>
@@ -313,14 +313,14 @@ export const OutlookDrawer: React.FC<OutlookDrawerProps> = ({
       ) : (
         <>
           {/* Connected account bar */}
-          <div className="px-4 py-2 bg-slate-950/60 border-b border-slate-800 flex items-center justify-between gap-2 text-[11px]">
-            <span className="inline-flex items-center gap-1.5 text-emerald-300 font-medium truncate">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+          <div className="px-4 py-2 bg-[#ede6d9] border-b border-[#cfc4b3] flex items-center justify-between gap-2 text-[11px]">
+            <span className="inline-flex items-center gap-1.5 text-[#2f5d50] font-semibold truncate">
+              <span className="w-2 h-2 rounded-full bg-[#2f5d50] shrink-0" />
               <span className="truncate">{status.email}</span>
             </span>
             <button
               onClick={() => void handleSignOut()}
-              className="inline-flex items-center gap-1 text-slate-400 hover:text-rose-300 shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1 text-[#6b6459] hover:text-[#8f3d32] shrink-0 cursor-pointer"
               title="Disconnect Microsoft 365 account"
             >
               <LogOut className="w-3 h-3" />
@@ -334,24 +334,24 @@ export const OutlookDrawer: React.FC<OutlookDrawerProps> = ({
               e.preventDefault();
               void runSearch(query);
             }}
-            className="p-3 border-b border-slate-800 space-y-2"
+            className="p-3 border-b border-[#cfc4b3] space-y-2 bg-[#fffaf3]"
           >
             <div className="flex items-center gap-1.5">
               <div className="relative flex-1 min-w-0">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <Search className="w-3.5 h-3.5 text-[#6b6459] absolute left-2.5 top-1/2 -translate-y-1/2" />
                 <input
                   ref={searchInputRef}
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Search borrower, contract, addendum…"
-                  className="w-full h-8 pl-8 pr-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                  className="w-full h-8 pl-8 pr-2.5 bg-[#f6f1e8] border border-[#cfc4b3] text-xs text-[#1c1915] placeholder:text-[#6b6459] focus:outline-none focus:border-[#0c1f33]"
                 />
               </div>
               <button
                 type="submit"
                 disabled={loading || !query.trim()}
-                className="h-8 px-3 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-45 text-white text-xs font-medium shrink-0 cursor-pointer"
+                className="h-8 px-3 bg-[#0c1f33] hover:bg-[#16304a] disabled:opacity-45 text-[#fffaf3] text-xs font-medium shrink-0 cursor-pointer"
               >
                 Search
               </button>
@@ -362,7 +362,7 @@ export const OutlookDrawer: React.FC<OutlookDrawerProps> = ({
                     onClick={() => void runSearch(lastSearchedQuery, lastSearchedQuery === "")}
                     disabled={loading}
                     title="Refresh results"
-                    className="h-8 w-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 flex items-center justify-center shrink-0 cursor-pointer"
+                    className="h-8 w-8 bg-[#ede6d9] hover:bg-[#dfd6c7] border border-[#cfc4b3] text-[#1c1915] flex items-center justify-center shrink-0 cursor-pointer"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
                   </button>
@@ -371,7 +371,7 @@ export const OutlookDrawer: React.FC<OutlookDrawerProps> = ({
                     onClick={handleClearSearch}
                     disabled={loading}
                     title="Clear results"
-                    className="h-8 w-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 flex items-center justify-center shrink-0 cursor-pointer"
+                    className="h-8 w-8 bg-[#ede6d9] hover:bg-[#dfd6c7] border border-[#cfc4b3] text-[#1c1915] flex items-center justify-center shrink-0 cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -385,10 +385,10 @@ export const OutlookDrawer: React.FC<OutlookDrawerProps> = ({
                   <button
                     type="button"
                     onClick={() => setPdfsOnly(false)}
-                    className={`px-2 py-0.5 rounded-md font-medium cursor-pointer ${
+                    className={`px-2 py-0.5 border font-semibold cursor-pointer ${
                       !pdfsOnly
-                        ? "bg-sky-600/25 text-sky-300 border border-sky-500/40"
-                        : "text-slate-400 hover:text-slate-200"
+                        ? "bg-[#0c1f33] text-[#fffaf3] border-[#0c1f33]"
+                        : "bg-[#f6f1e8] text-[#6b6459] border-[#cfc4b3] hover:text-[#1c1915]"
                     }`}
                   >
                     All Docs ({items.length})
@@ -396,10 +396,10 @@ export const OutlookDrawer: React.FC<OutlookDrawerProps> = ({
                   <button
                     type="button"
                     onClick={() => setPdfsOnly(true)}
-                    className={`px-2 py-0.5 rounded-md font-medium cursor-pointer ${
+                    className={`px-2 py-0.5 border font-semibold cursor-pointer ${
                       pdfsOnly
-                        ? "bg-sky-600/25 text-sky-300 border border-sky-500/40"
-                        : "text-slate-400 hover:text-slate-200"
+                        ? "bg-[#0c1f33] text-[#fffaf3] border-[#0c1f33]"
+                        : "bg-[#f6f1e8] text-[#6b6459] border-[#cfc4b3] hover:text-[#1c1915]"
                     }`}
                   >
                     PDFs Only
@@ -410,41 +410,41 @@ export const OutlookDrawer: React.FC<OutlookDrawerProps> = ({
           </form>
 
           {error && (
-            <div className="mx-3 mt-3 p-2.5 rounded-lg bg-rose-950/60 border border-rose-500/40 text-xs text-rose-200">
+            <div className="mx-3 mt-3 p-2.5 bg-[#8f3d32]/10 border border-[#8f3d32]/40 text-xs text-[#8f3d32]">
               {error}
             </div>
           )}
 
           {/* Attachments List */}
-          <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+          <div className="flex-1 overflow-y-auto p-3 space-y-2.5 bg-[#f6f1e8]">
             {loading ? (
               <div className="py-12 text-center space-y-2">
-                <Loader2 className="w-5 h-5 text-sky-400 animate-spin mx-auto" />
-                <div className="text-xs text-slate-400">Searching Outlook attachments…</div>
+                <Loader2 className="w-5 h-5 text-[#a67c3d] animate-spin mx-auto" />
+                <div className="text-xs text-[#6b6459]">Searching Outlook attachments…</div>
               </div>
             ) : !hasSearched ? (
               <div className="py-12 px-4 text-center space-y-2.5">
-                <div className="w-9 h-9 rounded-xl bg-slate-800/80 border border-slate-700 flex items-center justify-center mx-auto">
-                  <Search className="w-4 h-4 text-sky-400" />
+                <div className="w-9 h-9 bg-[#fffaf3] border border-[#cfc4b3] flex items-center justify-center mx-auto">
+                  <Search className="w-4 h-4 text-[#85602e]" />
                 </div>
-                <div className="text-xs font-semibold text-slate-200">
+                <div className="text-xs font-semibold text-[#0c1f33]">
                   On-Demand Outlook Search
                 </div>
-                <p className="text-[11px] text-slate-400 leading-relaxed">
+                <p className="text-[11px] text-[#6b6459] leading-relaxed">
                   Type a borrower name, contract, or addendum above and press Enter. Nothing is
                   fetched or cached until you search.
                 </p>
                 <button
                   type="button"
                   onClick={() => void runSearch("", true)}
-                  className="text-[11px] text-slate-400 hover:text-sky-300 underline-offset-2 hover:underline cursor-pointer pt-1"
+                  className="text-[11px] text-[#85602e] hover:text-[#0c1f33] underline-offset-2 hover:underline cursor-pointer pt-1"
                 >
                   Or load recent attachments
                 </button>
               </div>
             ) : visibleItems.length === 0 ? (
-              <div className="py-10 text-center space-y-1.5 text-xs text-slate-400">
-                <Paperclip className="w-5 h-5 text-slate-500 mx-auto" />
+              <div className="py-10 text-center space-y-1.5 text-xs text-[#6b6459]">
+                <Paperclip className="w-5 h-5 text-[#85602e] mx-auto" />
                 <div>No matching attachments found.</div>
               </div>
             ) : (
@@ -456,21 +456,21 @@ export const OutlookDrawer: React.FC<OutlookDrawerProps> = ({
                 return (
                   <div
                     key={`${item.messageId}-${item.attachmentId}`}
-                    className="rounded-xl border border-slate-800 bg-slate-950/80 p-3 space-y-2 hover:border-slate-700 transition"
+                    className="border border-[#cfc4b3] bg-[#fffaf3] p-3 space-y-2 hover:border-[#a67c3d] transition"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div
-                          className="text-xs font-semibold text-slate-100 truncate flex items-center gap-1.5"
+                          className="text-xs font-semibold text-[#1c1915] truncate flex items-center gap-1.5"
                           title={item.name}
                         >
-                          <Paperclip className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                          <Paperclip className="w-3.5 h-3.5 text-[#a67c3d] shrink-0" />
                           <span className="truncate">{item.name}</span>
                         </div>
-                        <div className="text-[11px] text-slate-300 truncate mt-0.5" title={item.subject}>
+                        <div className="text-[11px] text-[#6b6459] truncate mt-0.5" title={item.subject}>
                           {item.subject}
                         </div>
-                        <div className="text-[10px] text-slate-400 mt-0.5 truncate">
+                        <div className="text-[10px] text-[#6b6459] mt-0.5 truncate">
                           {item.fromName}
                           {item.receivedDateTime ? ` · ${formatMailDate(item.receivedDateTime)}` : ""}
                           {item.sizeBytes ? ` · ${formatBytes(item.sizeBytes)}` : ""}
@@ -483,12 +483,12 @@ export const OutlookDrawer: React.FC<OutlookDrawerProps> = ({
                         onClick={() => void handlePullAttachment(item, "open")}
                         disabled={Boolean(busyAttachmentKey)}
                         title="Download and open in a new tab"
-                        className="flex-1 h-7 px-2.5 rounded-lg bg-sky-600/90 hover:bg-sky-500 disabled:opacity-50 text-white text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+                        className="flex-1 h-7 px-2.5 bg-[#0c1f33] hover:bg-[#16304a] disabled:opacity-50 text-[#fffaf3] text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
                       >
                         {isBusyOpen ? (
                           <Loader2 className="w-3 h-3 animate-spin" />
                         ) : (
-                          <FolderOpen className="w-3 h-3" />
+                          <FolderOpen className="w-3 h-3 text-[#c4a265]" />
                         )}
                         <span>Open</span>
                       </button>
@@ -496,12 +496,12 @@ export const OutlookDrawer: React.FC<OutlookDrawerProps> = ({
                         <button
                           onClick={() => void handlePullAttachment(item, "insert")}
                           disabled={Boolean(busyAttachmentKey)}
-                          className="flex-1 h-7 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 border border-slate-700 text-slate-100 text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+                          className="flex-1 h-7 px-2.5 bg-[#ede6d9] hover:bg-[#dfd6c7] disabled:opacity-50 border border-[#cfc4b3] text-[#1c1915] text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
                         >
                           {isBusyInsert ? (
                             <Loader2 className="w-3 h-3 animate-spin" />
                           ) : (
-                            <FilePlus2 className="w-3 h-3 text-emerald-400" />
+                            <FilePlus2 className="w-3 h-3 text-[#2f5d50]" />
                           )}
                           <span>+ Insert Here</span>
                         </button>

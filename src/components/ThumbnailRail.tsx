@@ -185,20 +185,20 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
       >
         {isDropTarget ? (
           <div className="w-full relative flex items-center">
-            <div className="w-2.5 h-2.5 rounded-full bg-sky-400 shadow-[0_0_8px_#38bdf8] shrink-0" />
-            <div className="flex-1 h-[3px] bg-sky-400 shadow-[0_0_10px_#38bdf8]" />
-            <div className="w-2.5 h-2.5 rounded-full bg-sky-400 shadow-[0_0_8px_#38bdf8] shrink-0" />
-            <span className="absolute left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-sky-500 text-slate-950 text-[10px] font-semibold whitespace-nowrap shadow-md">
+            <div className="w-2.5 h-2.5 rounded-full bg-[#a67c3d] shrink-0" />
+            <div className="flex-1 h-[3px] bg-[#a67c3d]" />
+            <div className="w-2.5 h-2.5 rounded-full bg-[#a67c3d] shrink-0" />
+            <span className="absolute left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-[#0c1f33] text-[#fffaf3] text-[10px] font-semibold whitespace-nowrap shadow-md">
               {getGapLabel(gapIndex)}
             </span>
           </div>
         ) : (
           <div className="w-full flex items-center justify-center gap-1 min-h-4">
-            <div className="flex-1 h-px bg-transparent group-hover/gap:bg-sky-500/40 transition-colors" />
+            <div className="flex-1 h-px bg-transparent group-hover/gap:bg-[#a67c3d]/45 transition-colors" />
             <button
               onClick={() => onInsertAt(gapIndex)}
               title={formatInterPageGapLabel(gapIndex, pages.length, "Insert file")}
-              className="opacity-0 group-hover/gap:opacity-100 focus:opacity-100 flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-slate-800 hover:bg-sky-600 text-slate-300 hover:text-white border border-slate-700 hover:border-sky-500 text-[10px] font-medium transition cursor-pointer shrink-0"
+              className="opacity-0 group-hover/gap:opacity-100 focus:opacity-100 flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-[#fffaf3] hover:bg-[#0c1f33] text-[#1c1915] hover:text-[#fffaf3] border border-[#cfc4b3] hover:border-[#0c1f33] text-[10px] font-medium transition cursor-pointer shrink-0"
             >
               <Plus className="w-2.5 h-2.5" />
               <span>Insert here</span>
@@ -209,15 +209,15 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
                 title={hasCut ? "Remove split cut here" : "Cut / split PDF after this page"}
                 className={`flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-medium transition cursor-pointer shrink-0 ${
                   hasCut
-                    ? "bg-amber-500/20 text-amber-300 border border-amber-500/50"
-                    : "opacity-0 group-hover/gap:opacity-100 text-slate-400 hover:text-amber-300 hover:bg-slate-800 border border-transparent hover:border-slate-700"
+                    ? "bg-[#c4a265]/30 text-[#85602e] border border-[#a67c3d]"
+                    : "opacity-0 group-hover/gap:opacity-100 text-[#6b6459] hover:text-[#85602e] hover:bg-[#fffaf3] border border-transparent hover:border-[#cfc4b3]"
                 }`}
               >
                 <Scissors className="w-2.5 h-2.5" />
                 <span>{hasCut ? "Split" : "Cut"}</span>
               </button>
             )}
-            <div className="flex-1 h-px bg-transparent group-hover/gap:bg-sky-500/40 transition-colors" />
+            <div className="flex-1 h-px bg-transparent group-hover/gap:bg-[#a67c3d]/45 transition-colors" />
           </div>
         )}
       </div>
@@ -225,11 +225,11 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
   };
 
   return (
-    <aside className="w-64 shrink-0 bg-slate-900/90 border-r border-slate-800 flex flex-col h-full select-none">
+    <aside className="w-64 shrink-0 bg-[#ede6d9] border-r border-[#cfc4b3] flex flex-col h-full select-none text-[#1c1915]">
       {/* Rail Header */}
-      <div className="p-2.5 border-b border-slate-800 space-y-2">
+      <div className="p-2.5 border-b border-[#cfc4b3] space-y-2">
         <div className="flex items-center justify-between gap-1.5">
-          <span className="text-xs font-semibold text-slate-200">
+          <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#85602e]">
             Pages ({pages.length})
           </span>
           <div className="flex items-center gap-1">
@@ -238,14 +238,14 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
                 <button
                   onClick={() => onRotatePages(selectedPageIds)}
                   title="Rotate selected 90°"
-                  className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+                  className="p-1 bg-[#fffaf3] hover:bg-[#f6f1e8] border border-[#cfc4b3] text-[#1c1915] cursor-pointer"
                 >
                   <RotateCw className="w-3.5 h-3.5" />
                 </button>
                 <button
                   onClick={() => onDeletePages(selectedPageIds)}
                   title="Delete selected pages"
-                  className="p-1 rounded bg-slate-800 hover:bg-rose-600 text-slate-200 hover:text-white cursor-pointer"
+                  className="p-1 bg-[#fffaf3] hover:bg-[#8f3d32] border border-[#cfc4b3] text-[#8f3d32] hover:text-[#fffaf3] cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -254,10 +254,10 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
             <button
               onClick={() => setShowInsertPanel((v) => !v)}
               title="Insert PDF, Word doc, or image at exact page number"
-              className={`h-6 px-2 rounded text-[11px] font-medium flex items-center gap-1 transition cursor-pointer ${
+              className={`h-6 px-2 border text-[11px] font-medium flex items-center gap-1 transition cursor-pointer ${
                 showInsertPanel
-                  ? "bg-sky-600 text-white"
-                  : "bg-slate-800 hover:bg-slate-700 text-slate-200"
+                  ? "bg-[#0c1f33] border-[#0c1f33] text-[#fffaf3]"
+                  : "bg-[#fffaf3] hover:bg-[#f6f1e8] border-[#cfc4b3] text-[#1c1915]"
               }`}
             >
               <FilePlus2 className="w-3 h-3" />
@@ -266,9 +266,9 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
             <button
               onClick={onOpenPageGrid}
               title="Open full-window Page Grid Organizer"
-              className="h-6 px-2 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-medium flex items-center gap-1 transition cursor-pointer"
+              className="h-6 px-2 bg-[#fffaf3] hover:bg-[#f6f1e8] border border-[#cfc4b3] text-[#0c1f33] text-[11px] font-medium flex items-center gap-1 transition cursor-pointer"
             >
-              <LayoutGrid className="w-3 h-3" />
+              <LayoutGrid className="w-3 h-3 text-[#a67c3d]" />
               <span>Grid</span>
             </button>
           </div>
@@ -278,9 +278,9 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
         {pages.length > 1 && (
           <form
             onSubmit={handleMoveSubmit}
-            className="p-1.5 rounded-lg bg-slate-950/70 border border-slate-800 space-y-1.5"
+            className="p-1.5 bg-[#f6f1e8] border border-[#cfc4b3] space-y-1.5"
           >
-            <div className="flex items-center justify-between text-[10px] text-slate-400">
+            <div className="flex items-center justify-between text-[10px] text-[#6b6459]">
               <span>
                 {selectedCount > 1
                   ? `Move ${selectedCount} selected pages`
@@ -291,7 +291,7 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
                   type="button"
                   onClick={() => onMovePagesToPosition(targetIdsForMove, 1)}
                   title="Move to First Page (Page 1)"
-                  className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white cursor-pointer"
+                  className="px-1.5 py-0.5 bg-[#fffaf3] hover:bg-[#ede6d9] border border-[#cfc4b3] text-[#1c1915] cursor-pointer"
                 >
                   1st
                 </button>
@@ -299,14 +299,14 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
                   type="button"
                   onClick={() => onMovePagesToPosition(targetIdsForMove, pages.length)}
                   title={`Move to Last Page (Page ${pages.length})`}
-                  className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white cursor-pointer"
+                  className="px-1.5 py-0.5 bg-[#fffaf3] hover:bg-[#ede6d9] border border-[#cfc4b3] text-[#1c1915] cursor-pointer"
                 >
                   End
                 </button>
               </div>
             </div>
             <div className="flex items-center gap-1">
-              <span className="text-[11px] text-slate-400 shrink-0">to pg</span>
+              <span className="text-[11px] text-[#6b6459] shrink-0">to pg</span>
               <input
                 ref={moveInputRef}
                 type="number"
@@ -316,12 +316,12 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
                 onChange={(e) => setMoveTargetInput(e.target.value)}
                 placeholder={`1–${pages.length}`}
                 aria-label="Target page number"
-                className="flex-1 min-w-0 h-6 px-2 rounded bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-sky-500"
+                className="flex-1 min-w-0 h-6 px-2 bg-[#fffaf3] border border-[#cfc4b3] text-xs text-[#1c1915] focus:outline-none focus:border-[#0c1f33]"
               />
               <button
                 type="submit"
                 disabled={!moveTargetInput.trim()}
-                className="h-6 px-2.5 rounded bg-sky-600 hover:bg-sky-500 disabled:opacity-40 disabled:pointer-events-none text-white text-[11px] font-medium flex items-center gap-1 cursor-pointer shrink-0"
+                className="h-6 px-2.5 bg-[#0c1f33] hover:bg-[#16304a] disabled:opacity-40 disabled:pointer-events-none text-[#fffaf3] text-[11px] font-medium flex items-center gap-1 cursor-pointer shrink-0"
               >
                 <span>Move</span>
                 <ArrowRight className="w-3 h-3" />
@@ -334,32 +334,32 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
         {showInsertPanel && (
           <form
             onSubmit={handleInsertByNumberSubmit}
-            className="p-2 rounded-lg bg-slate-950/70 border border-sky-500/30 space-y-1.5"
+            className="p-2 bg-[#fffaf3] border border-[#c4a265] space-y-1.5"
           >
-            <div className="text-[10px] font-medium text-sky-300">
+            <div className="text-[10px] font-semibold text-[#85602e]">
               Insert PDF, Word Doc, or Photo
             </div>
             <div className="flex items-center gap-1">
               <select
                 value={insertMode}
                 onChange={(e) => setInsertMode(e.target.value as "after" | "before")}
-                className="h-6 px-1.5 rounded bg-slate-900 border border-slate-700 text-[11px] text-slate-100"
+                className="h-6 px-1.5 bg-[#f6f1e8] border border-[#cfc4b3] text-[11px] text-[#1c1915]"
               >
                 <option value="after">After</option>
                 <option value="before">Before</option>
               </select>
-              <span className="text-[11px] text-slate-400">Pg</span>
+              <span className="text-[11px] text-[#6b6459]">Pg</span>
               <input
                 type="number"
                 min={1}
                 max={pages.length}
                 value={insertPageInput}
                 onChange={(e) => setInsertPageInput(e.target.value)}
-                className="w-14 h-6 px-1.5 text-center rounded bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-sky-500"
+                className="w-14 h-6 px-1.5 text-center bg-[#f6f1e8] border border-[#cfc4b3] text-xs text-[#1c1915] focus:outline-none focus:border-[#0c1f33]"
               />
               <button
                 type="submit"
-                className="flex-1 h-6 px-2 rounded bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-medium cursor-pointer truncate"
+                className="flex-1 h-6 px-2 bg-[#0c1f33] hover:bg-[#16304a] text-[#fffaf3] text-[11px] font-medium cursor-pointer truncate"
               >
                 Choose File…
               </button>
@@ -372,16 +372,16 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
             {selectedCount > 0 && (
               <button
                 onClick={onExtractSelected}
-                className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-medium transition cursor-pointer"
+                className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 bg-[#0c1f33] hover:bg-[#16304a] text-[#fffaf3] text-xs font-medium transition cursor-pointer"
               >
-                <FileOutput className="w-3.5 h-3.5" />
+                <FileOutput className="w-3.5 h-3.5 text-[#c4a265]" />
                 <span>Extract {selectedCount} Page{selectedCount > 1 ? "s" : ""}…</span>
               </button>
             )}
             {cutAfterIndices.length > 0 && (
               <button
                 onClick={onSplitNow}
-                className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-medium transition cursor-pointer"
+                className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 bg-[#a67c3d] hover:bg-[#85602e] text-[#fffaf3] text-xs font-medium transition cursor-pointer"
               >
                 <Scissors className="w-3.5 h-3.5" />
                 <span>Split Into {cutAfterIndices.length + 1} PDFs…</span>
@@ -394,10 +394,10 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
       {/* Thumbnails List with Edge Auto-Scroll */}
       <div className="relative flex-1 min-h-0 flex flex-col">
         {scrollEdge === "top" && (
-          <div className="pointer-events-none absolute top-0 inset-x-0 h-8 z-20 bg-gradient-to-b from-sky-500/25 to-transparent" />
+          <div className="pointer-events-none absolute top-0 inset-x-0 h-8 z-20 bg-gradient-to-b from-[#c4a265]/35 to-transparent" />
         )}
         {scrollEdge === "bottom" && (
-          <div className="pointer-events-none absolute bottom-0 inset-x-0 h-8 z-20 bg-gradient-to-t from-sky-500/25 to-transparent" />
+          <div className="pointer-events-none absolute bottom-0 inset-x-0 h-8 z-20 bg-gradient-to-t from-[#c4a265]/35 to-transparent" />
         )}
 
         <div
@@ -459,14 +459,14 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
                     e.preventDefault();
                     setContextMenu({ x: e.clientX, y: e.clientY, index, pageId: page.id });
                   }}
-                  className={`group relative rounded-xl p-2 transition cursor-pointer border ${
+                  className={`group relative p-2 transition cursor-pointer border ${
                     isBeingDragged
-                      ? "opacity-45 border-dashed border-sky-400 bg-sky-500/10"
+                      ? "opacity-45 border-dashed border-[#a67c3d] bg-[#c4a265]/15"
                       : isSelected
-                        ? "border-sky-500 bg-sky-500/15 ring-1 ring-sky-500/40"
+                        ? "border-2 border-[#c4a265] bg-[#fffaf3]"
                         : isActive
-                          ? "border-slate-500 bg-slate-800/80"
-                          : "border-transparent hover:border-slate-700 hover:bg-slate-800/40"
+                          ? "border-2 border-[#c4a265] bg-[#fffaf3]"
+                          : "border-[#cfc4b3] bg-[#fffaf3]/75 hover:border-[#a67c3d] hover:bg-[#fffaf3]"
                   }`}
                 >
                   <PageThumbnailCanvas page={page} sources={sources} targetWidthPx={220} />
@@ -474,46 +474,48 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
                   {/* Hover quick-action strip */}
                   <div
                     onClick={(e) => e.stopPropagation()}
-                    className="opacity-0 group-hover:opacity-100 transition-opacity absolute top-3 right-3 flex items-center gap-1 bg-slate-950/90 backdrop-blur border border-slate-700 rounded-lg p-1 shadow-lg"
+                    className="opacity-0 group-hover:opacity-100 transition-opacity absolute top-3 right-3 flex items-center gap-1 bg-[#0c1f33]/95 border border-[#c4a265]/50 p-1 shadow-lg"
                   >
                     <button
                       onClick={() => onReplacePage(index)}
                       title="Replace this page (PDF or scanned image)"
-                      className="p-1 rounded hover:bg-sky-600 text-slate-200 hover:text-white cursor-pointer"
+                      className="p-1 hover:bg-[#c4a265] text-[#fffaf3] hover:text-[#0c1f33] cursor-pointer"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
                     </button>
                     <button
                       onClick={() => onInsertAt(index + 1)}
                       title="Insert PDF or image after this page"
-                      className="p-1 rounded hover:bg-slate-700 text-slate-200 cursor-pointer"
+                      className="p-1 hover:bg-[#1e3f60] text-[#fffaf3] cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                     </button>
                     <button
                       onClick={() => onRotatePages(new Set([page.id]))}
                       title="Rotate 90° clockwise"
-                      className="p-1 rounded hover:bg-slate-700 text-slate-200 cursor-pointer"
+                      className="p-1 hover:bg-[#1e3f60] text-[#fffaf3] cursor-pointer"
                     >
                       <RotateCw className="w-3.5 h-3.5" />
                     </button>
                     <button
                       onClick={() => onDeletePages(new Set([page.id]))}
                       title="Delete page"
-                      className="p-1 rounded hover:bg-rose-600 text-slate-200 hover:text-white cursor-pointer"
+                      className="p-1 hover:bg-[#8f3d32] text-[#fffaf3] cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
 
                   <div className="mt-1.5 flex items-center justify-between px-1">
-                    <span className="text-[11px] font-medium text-slate-300">
+                    <span className={`text-[11px] font-semibold ${isActive ? "text-[#0c1f33]" : "text-[#6b6459]"}`}>
                       Page {index + 1}
                     </span>
                     {page.enhancedImageBytes ? (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">
+                      <span className="text-[10px] px-1.5 py-0.5 bg-[#c4a265]/25 text-[#85602e] font-medium">
                         Cleaned
                       </span>
+                    ) : isActive ? (
+                      <span className="text-[10px] text-[#85602e] font-semibold">Active</span>
                     ) : null}
                   </div>
                 </div>
@@ -529,7 +531,7 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
       {contextMenu && (
         <div
           style={{ top: contextMenu.y, left: contextMenu.x }}
-          className="fixed z-50 w-56 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl py-1.5 text-xs text-slate-200"
+          className="fixed z-50 w-56 bg-[#fffaf3] border border-[#cfc4b3] shadow-2xl py-1.5 text-xs text-[#1c1915]"
         >
           {pages.length > 1 && (
             <button
@@ -545,7 +547,7 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
                   moveInputRef.current?.select();
                 }, 20);
               }}
-              className="w-full px-3 py-1.5 text-left hover:bg-sky-600 hover:text-white flex items-center gap-2 cursor-pointer"
+              className="w-full px-3 py-1.5 text-left hover:bg-[#0c1f33] hover:text-[#fffaf3] flex items-center gap-2 cursor-pointer"
             >
               <ArrowRight className="w-3.5 h-3.5" />
               <span>Move Page {contextMenu.index + 1} to #…</span>
@@ -556,7 +558,7 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
               onInsertAt(contextMenu.index);
               setContextMenu(null);
             }}
-            className="w-full px-3 py-1.5 text-left hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
+            className="w-full px-3 py-1.5 text-left hover:bg-[#ede6d9] flex items-center gap-2 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Insert File Before Page {contextMenu.index + 1}…</span>
@@ -566,7 +568,7 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
               onInsertAt(contextMenu.index + 1);
               setContextMenu(null);
             }}
-            className="w-full px-3 py-1.5 text-left hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
+            className="w-full px-3 py-1.5 text-left hover:bg-[#ede6d9] flex items-center gap-2 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Insert File After Page {contextMenu.index + 1}…</span>
@@ -576,7 +578,7 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
               onReplacePage(contextMenu.index);
               setContextMenu(null);
             }}
-            className="w-full px-3 py-1.5 text-left hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
+            className="w-full px-3 py-1.5 text-left hover:bg-[#ede6d9] flex items-center gap-2 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>Replace Page (PDF/Scan)…</span>
@@ -586,7 +588,7 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
               onRotatePages(new Set([contextMenu.pageId]));
               setContextMenu(null);
             }}
-            className="w-full px-3 py-1.5 text-left hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
+            className="w-full px-3 py-1.5 text-left hover:bg-[#ede6d9] flex items-center gap-2 cursor-pointer"
           >
             <RotateCw className="w-3.5 h-3.5" />
             <span>Rotate 90° Clockwise</span>
@@ -597,19 +599,19 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
                 onToggleCut(contextMenu.index);
                 setContextMenu(null);
               }}
-              className="w-full px-3 py-1.5 text-left hover:bg-slate-800 flex items-center gap-2 cursor-pointer"
+              className="w-full px-3 py-1.5 text-left hover:bg-[#ede6d9] flex items-center gap-2 cursor-pointer"
             >
               <Scissors className="w-3.5 h-3.5" />
               <span>Toggle Split Cut Below</span>
             </button>
           )}
-          <div className="my-1 border-t border-slate-800" />
+          <div className="my-1 border-t border-[#d9d0c2]" />
           <button
             onClick={() => {
               onDeletePages(new Set([contextMenu.pageId]));
               setContextMenu(null);
             }}
-            className="w-full px-3 py-1.5 text-left text-rose-400 hover:bg-rose-600 hover:text-white flex items-center gap-2 cursor-pointer"
+            className="w-full px-3 py-1.5 text-left text-[#8f3d32] hover:bg-[#8f3d32] hover:text-[#fffaf3] flex items-center gap-2 cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5" />
             <span>Delete Page</span>

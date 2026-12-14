@@ -145,23 +145,23 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="w-full max-w-lg rounded-2xl border border-slate-700/90 bg-slate-900 shadow-2xl shadow-black/80 overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+    <div className="fixed inset-0 z-50 bg-[#0c1f33]/65 backdrop-blur-xs flex items-center justify-center p-4">
+      <div className="w-full max-w-lg border-2 border-[#c4a265] bg-[#fffaf3] text-[#1c1915] shadow-2xl overflow-hidden">
+        <div className="px-5 py-4 bg-[#0c1f33] border-b border-[#c4a265]/40 flex items-center justify-between text-[#fffaf3]">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-sky-500/15 border border-sky-500/30 flex items-center justify-center">
-              <Sparkles className="w-4 h-4 text-sky-400" />
+            <div className="w-8 h-8 bg-[#16304a] border border-[#c4a265]/45 flex items-center justify-center">
+              <Sparkles className="w-4 h-4 text-[#c4a265]" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-slate-100">Smart AI Settings</h2>
-              <p className="text-[11px] text-slate-400">
-                100% local until you run an AI tool — encrypted key in OS Keychain
+              <h2 className="font-egan-display text-sm font-semibold">Smart AI Settings</h2>
+              <p className="text-[11px] text-[#cfc4b3]">
+                100% local until you run an AI tool &mdash; encrypted key in OS Keychain
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-pointer"
+            className="p-1.5 text-[#cfc4b3] hover:text-[#fffaf3] hover:bg-[#16304a] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -171,12 +171,12 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
           {/* API Key section */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-medium text-slate-200 flex items-center gap-1.5">
-                <KeyRound className="w-3.5 h-3.5 text-sky-400" />
+              <label className="text-xs font-semibold text-[#0c1f33] flex items-center gap-1.5">
+                <KeyRound className="w-3.5 h-3.5 text-[#a67c3d]" />
                 <span>Google AI Studio Gemini API Key</span>
               </label>
               {status.configured && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-medium text-emerald-300">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#2f5d50]/10 border border-[#2f5d50]/35 text-[10px] font-semibold text-[#2f5d50]">
                   <ShieldCheck className="w-3 h-3" />
                   Saved in Keychain
                 </span>
@@ -196,12 +196,12 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                       : "Paste AQ. or AIza key from Google AI Studio"
                   }
                   autoComplete="off"
-                  className="w-full h-9 pl-3 pr-9 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                  className="w-full h-9 pl-3 pr-9 bg-[#f6f1e8] border border-[#cfc4b3] text-xs text-[#1c1915] placeholder:text-[#6b6459] focus:outline-none focus:border-[#0c1f33]"
                 />
                 <button
                   type="button"
                   onClick={() => setShowKey((v) => !v)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 cursor-pointer"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#6b6459] hover:text-[#1c1915] cursor-pointer"
                   title={showKey ? "Hide key" : "Show key"}
                 >
                   {showKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
@@ -211,29 +211,29 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                 type="button"
                 onClick={() => void handlePasteKey()}
                 title="Paste API key from clipboard"
-                className="h-9 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-sky-300 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                className="h-9 px-2.5 bg-[#ede6d9] hover:bg-[#dfd6c7] border border-[#cfc4b3] text-xs font-medium text-[#0c1f33] inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <ClipboardPaste className="w-3.5 h-3.5 shrink-0" />
+                <ClipboardPaste className="w-3.5 h-3.5 text-[#85602e] shrink-0" />
                 <span>Paste</span>
               </button>
               <button
                 type="button"
                 onClick={() => void handleTest()}
                 disabled={testing}
-                className="h-9 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
+                className="h-9 px-3 bg-[#ede6d9] hover:bg-[#dfd6c7] border border-[#cfc4b3] text-xs font-medium text-[#1c1915] whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
               >
                 {testing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Test Connection"}
               </button>
             </div>
 
-            <div className="flex items-center justify-between text-[11px] text-slate-400">
+            <div className="flex items-center justify-between text-[11px] text-[#6b6459]">
               <span>
                 Get or manage keys at{" "}
                 <a
                   href="https://aistudio.google.com/apikey"
                   target="_blank"
                   rel="noreferrer"
-                  className="text-sky-400 hover:underline"
+                  className="text-[#85602e] font-medium hover:underline"
                 >
                   aistudio.google.com/apikey
                 </a>
@@ -242,7 +242,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                 <button
                   type="button"
                   onClick={() => void handleClearKey()}
-                  className="text-rose-400 hover:text-rose-300 inline-flex items-center gap-1 cursor-pointer"
+                  className="text-[#8f3d32] hover:underline inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Trash2 className="w-3 h-3" />
                   <span>Clear Saved Key</span>
@@ -254,31 +254,31 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
           {/* Approved Local Search Folders */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-medium text-slate-200">
+              <label className="text-xs font-semibold text-[#0c1f33]">
                 Approved Local Search Folders (Read-Only)
               </label>
               <button
                 type="button"
                 onClick={() => void handleAddFolder()}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-medium text-sky-300 cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#ede6d9] hover:bg-[#dfd6c7] border border-[#cfc4b3] text-[11px] font-medium text-[#0c1f33] cursor-pointer"
               >
-                <FolderPlus className="w-3.5 h-3.5" />
+                <FolderPlus className="w-3.5 h-3.5 text-[#85602e]" />
                 <span>Add Folder</span>
               </button>
             </div>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-[#6b6459]">
               AI can search and open files in these folders, never edit or delete files on disk.
             </p>
             <div className="space-y-1.5 max-h-32 overflow-y-auto">
               {searchFolders.length === 0 ? (
-                <div className="text-[11px] text-slate-500 italic px-3 py-2 rounded-lg bg-slate-950/60 border border-slate-800">
+                <div className="text-[11px] text-[#6b6459] italic px-3 py-2 bg-[#f6f1e8] border border-[#cfc4b3]">
                   No folders added. Click Add Folder to allow local file search.
                 </div>
               ) : (
                 searchFolders.map((folder) => (
                   <div
                     key={folder}
-                    className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-300"
+                    className="flex items-center justify-between gap-2 px-3 py-1.5 bg-[#f6f1e8] border border-[#cfc4b3] text-[11px] text-[#1c1915]"
                   >
                     <span className="truncate" title={folder}>
                       {folder}
@@ -288,7 +288,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                       onClick={() =>
                         setSearchFolders((prev) => prev.filter((item) => item !== folder))
                       }
-                      className="text-slate-500 hover:text-rose-400 shrink-0 cursor-pointer"
+                      className="text-[#6b6459] hover:text-[#8f3d32] shrink-0 cursor-pointer"
                       title="Remove folder"
                     >
                       <X className="w-3.5 h-3.5" />
@@ -302,14 +302,14 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
           {/* Voice & Web Search options */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-slate-200 flex items-center gap-1.5">
-                <Volume2 className="w-3.5 h-3.5 text-sky-400" />
+              <label className="text-xs font-semibold text-[#0c1f33] flex items-center gap-1.5">
+                <Volume2 className="w-3.5 h-3.5 text-[#a67c3d]" />
                 <span>Live Voice</span>
               </label>
               <select
                 value={voiceName}
                 onChange={(e) => setVoiceName(e.target.value)}
-                className="w-full h-9 px-2.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-sky-500"
+                className="w-full h-9 px-2.5 bg-[#f6f1e8] border border-[#cfc4b3] text-xs text-[#1c1915] focus:outline-none focus:border-[#0c1f33]"
               >
                 {VOICE_OPTIONS.map((v) => (
                   <option key={v.id} value={v.id}>
@@ -319,13 +319,13 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
               </select>
             </div>
 
-            <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950/70 border border-slate-800">
+            <div className="flex items-center justify-between p-3 bg-[#f6f1e8] border border-[#cfc4b3]">
               <div className="pr-2">
-                <div className="text-xs font-medium text-slate-200 flex items-center gap-1.5">
-                  <Globe className="w-3.5 h-3.5 text-slate-400" />
+                <div className="text-xs font-semibold text-[#0c1f33] flex items-center gap-1.5">
+                  <Globe className="w-3.5 h-3.5 text-[#85602e]" />
                   <span>Web Lookup</span>
                 </div>
-                <div className="text-[10px] text-slate-400 mt-0.5">
+                <div className="text-[10px] text-[#6b6459] mt-0.5">
                   Off by default. Lets AI look up public guidelines/forms.
                 </div>
               </div>
@@ -335,7 +335,7 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
                 aria-checked={enableWebSearch}
                 onClick={() => setEnableWebSearch((v) => !v)}
                 className={`relative w-10 h-5 rounded-full transition shrink-0 cursor-pointer ${
-                  enableWebSearch ? "bg-sky-600" : "bg-slate-700"
+                  enableWebSearch ? "bg-[#2f5d50]" : "bg-[#cfc4b3]"
                 }`}
               >
                 <span
@@ -349,13 +349,13 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
 
           {feedback && (
             <div
-              className={`px-3 py-2 rounded-lg border text-xs flex items-center gap-2 ${
+              className={`px-3 py-2 border text-xs flex items-center gap-2 ${
                 feedback.ok
-                  ? "bg-emerald-950/70 border-emerald-600/40 text-emerald-200"
-                  : "bg-rose-950/70 border-rose-600/40 text-rose-200"
+                  ? "bg-[#2f5d50]/10 border-[#2f5d50]/40 text-[#2f5d50]"
+                  : "bg-[#8f3d32]/10 border-[#8f3d32]/40 text-[#8f3d32]"
               }`}
             >
-              {feedback.ok && <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />}
+              {feedback.ok && <CheckCircle2 className="w-4 h-4 text-[#2f5d50] shrink-0" />}
               <span>{feedback.text}</span>
             </div>
           )}
@@ -364,14 +364,14 @@ export const AiSettingsModal: React.FC<AiSettingsModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="h-9 px-4 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 cursor-pointer"
+              className="h-9 px-4 bg-[#ede6d9] hover:bg-[#dfd6c7] border border-[#cfc4b3] text-xs font-medium text-[#1c1915] cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="h-9 px-4 rounded-lg bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
+              className="h-9 px-4 bg-[#0c1f33] hover:bg-[#16304a] text-xs font-semibold text-[#fffaf3] disabled:opacity-50 cursor-pointer"
             >
               {saving ? "Saving…" : "Save Settings"}
             </button>

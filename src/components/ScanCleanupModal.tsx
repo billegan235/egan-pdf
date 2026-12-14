@@ -80,38 +80,38 @@ export const ScanCleanupModal: React.FC<ScanCleanupModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="w-full max-w-lg bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between">
+    <div className="fixed inset-0 z-50 bg-[#0c1f33]/65 backdrop-blur-xs flex items-center justify-center p-4">
+      <div className="w-full max-w-lg bg-[#fffaf3] border-2 border-[#c4a265] shadow-2xl overflow-hidden text-[#1c1915]">
+        <div className="px-5 py-3.5 bg-[#0c1f33] border-b border-[#c4a265]/40 flex items-center justify-between text-[#fffaf3]">
           <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-amber-400" />
-            <h2 className="text-sm font-semibold text-slate-100">Clean Up Doc</h2>
+            <Sparkles className="w-4 h-4 text-[#c4a265]" />
+            <h2 className="font-egan-display text-sm font-semibold">Clean Up Doc</h2>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-slate-200 cursor-pointer"
+            className="p-1.5 hover:bg-[#16304a] text-[#cfc4b3] hover:text-[#fffaf3] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="px-5 pt-3 flex gap-2 border-b border-slate-800">
+        <div className="px-5 pt-3 flex gap-2 bg-[#ede6d9] border-b border-[#cfc4b3]">
           <button
             onClick={() => setTab("blanks")}
-            className={`px-3 py-2 text-xs font-medium border-b-2 transition cursor-pointer ${
+            className={`px-3 py-2 text-xs font-semibold border-b-2 transition cursor-pointer ${
               tab === "blanks"
-                ? "border-amber-400 text-amber-300"
-                : "border-transparent text-slate-400 hover:text-slate-200"
+                ? "border-[#0c1f33] text-[#0c1f33] bg-[#fffaf3]"
+                : "border-transparent text-[#6b6459] hover:text-[#1c1915]"
             }`}
           >
             Remove Blank Pages ({blankMatches.length})
           </button>
           <button
             onClick={() => setTab("enhance")}
-            className={`px-3 py-2 text-xs font-medium border-b-2 transition cursor-pointer ${
+            className={`px-3 py-2 text-xs font-semibold border-b-2 transition cursor-pointer ${
               tab === "enhance"
-                ? "border-amber-400 text-amber-300"
-                : "border-transparent text-slate-400 hover:text-slate-200"
+                ? "border-[#0c1f33] text-[#0c1f33] bg-[#fffaf3]"
+                : "border-transparent text-[#6b6459] hover:text-[#1c1915]"
             }`}
           >
             Clean &amp; Brighten Pages
@@ -123,29 +123,29 @@ export const ScanCleanupModal: React.FC<ScanCleanupModalProps> = ({
             <div className="space-y-4">
               {scanningBlanks ? (
                 <div className="py-8 text-center space-y-2">
-                  <Loader2 className="w-6 h-6 animate-spin text-amber-400 mx-auto" />
-                  <p className="text-xs text-slate-300">
+                  <Loader2 className="w-6 h-6 animate-spin text-[#a67c3d] mx-auto" />
+                  <p className="text-xs text-[#6b6459]">
                     Inspecting page {scanProgress.done} of {scanProgress.total}…
                   </p>
                 </div>
               ) : blankMatches.length === 0 ? (
                 <div className="py-8 text-center space-y-2">
-                  <p className="text-sm font-medium text-slate-200">No blank pages detected</p>
-                  <p className="text-xs text-slate-400">
+                  <p className="font-egan-display text-sm font-semibold text-[#0c1f33]">No blank pages detected</p>
+                  <p className="text-xs text-[#6b6459]">
                     Checked all {pages.length} pages for empty duplex scanner backs.
                   </p>
                 </div>
               ) : (
                 <>
-                  <p className="text-xs text-slate-300">
-                    Found <span className="font-semibold text-amber-300">{blankMatches.length}</span>{" "}
+                  <p className="text-xs text-[#1c1915]">
+                    Found <span className="font-semibold text-[#85602e]">{blankMatches.length}</span>{" "}
                     likely blank page(s). Uncheck any page you want to keep:
                   </p>
                   <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
                     {blankMatches.map((b) => (
                       <label
                         key={b.pageId}
-                        className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-800/70 border border-slate-700 cursor-pointer"
+                        className="flex items-center justify-between px-3 py-2 bg-[#f6f1e8] border border-[#cfc4b3] cursor-pointer"
                       >
                         <div className="flex items-center gap-2.5">
                           <input
@@ -157,22 +157,22 @@ export const ScanCleanupModal: React.FC<ScanCleanupModalProps> = ({
                               else next.delete(b.pageId);
                               setCheckedBlanks(next);
                             }}
-                            className="rounded border-slate-600 bg-slate-900 text-amber-500"
+                            className="border-[#cfc4b3] bg-[#fffaf3] accent-[#a67c3d]"
                           />
-                          <span className="text-xs font-medium text-slate-100">
+                          <span className="text-xs font-semibold text-[#1c1915]">
                             Page {b.pageNumber}
                           </span>
                         </div>
-                        <span className="text-[11px] text-slate-400">
+                        <span className="text-[11px] font-mono text-[#6b6459]">
                           {(b.inkRatio * 100).toFixed(2)}% ink
                         </span>
                       </label>
                     ))}
                   </div>
-                  <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
+                  <div className="flex justify-end gap-2 pt-2 border-t border-[#d9d0c2]">
                     <button
                       onClick={onClose}
-                      className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium cursor-pointer"
+                      className="px-3 py-1.5 bg-[#ede6d9] hover:bg-[#dfd6c7] border border-[#cfc4b3] text-[#1c1915] text-xs font-medium cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -182,7 +182,7 @@ export const ScanCleanupModal: React.FC<ScanCleanupModalProps> = ({
                         onClose();
                       }}
                       disabled={checkedBlanks.size === 0}
-                      className="px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                      className="px-4 py-1.5 bg-[#8f3d32] hover:bg-[#742f26] disabled:opacity-40 text-[#fffaf3] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>Delete {checkedBlanks.size} Blank Page{checkedBlanks.size > 1 ? "s" : ""}</span>
@@ -196,44 +196,44 @@ export const ScanCleanupModal: React.FC<ScanCleanupModalProps> = ({
           {tab === "enhance" && (
             <div className="space-y-4">
               <div className="space-y-2.5">
-                <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                <label className="flex items-center gap-2 text-xs text-[#1c1915] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={whitenBackground}
                     onChange={(e) => setWhitenBackground(e.target.checked)}
-                    className="rounded border-slate-600 bg-slate-800 text-amber-500"
+                    className="border-[#cfc4b3] bg-[#f6f1e8] accent-[#a67c3d]"
                   />
                   <span>Whiten gray scanner shadows &amp; paper cast</span>
                 </label>
-                <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                <label className="flex items-center gap-2 text-xs text-[#1c1915] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={sharpenContrast}
                     onChange={(e) => setSharpenContrast(e.target.checked)}
-                    className="rounded border-slate-600 bg-slate-800 text-amber-500"
+                    className="border-[#cfc4b3] bg-[#f6f1e8] accent-[#a67c3d]"
                   />
                   <span>Deepen faded text &amp; signature ink contrast</span>
                 </label>
-                <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                <label className="flex items-center gap-2 text-xs text-[#1c1915] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={grayscale}
                     onChange={(e) => setGrayscale(e.target.checked)}
-                    className="rounded border-slate-600 bg-slate-800 text-amber-500"
+                    className="border-[#cfc4b3] bg-[#f6f1e8] accent-[#a67c3d]"
                   />
                   <span>Convert to crisp black &amp; white grayscale</span>
                 </label>
               </div>
 
               <div className="pt-1">
-                <span className="block text-[11px] text-slate-400 mb-1.5">Apply to:</span>
+                <span className="block text-[11px] text-[#6b6459] mb-1.5">Apply to:</span>
                 <div className="flex gap-2">
                   <button
                     onClick={() => setScope("all")}
-                    className={`flex-1 py-2 rounded-lg text-xs font-medium border cursor-pointer ${
+                    className={`flex-1 py-2 text-xs font-semibold border cursor-pointer ${
                       scope === "all"
-                        ? "bg-amber-500/20 border-amber-500 text-amber-300"
-                        : "bg-slate-800 border-slate-700 text-slate-300"
+                        ? "bg-[#c4a265] border-[#a67c3d] text-[#0c1f33]"
+                        : "bg-[#f6f1e8] border-[#cfc4b3] text-[#1c1915]"
                     }`}
                   >
                     All Pages ({pages.length})
@@ -241,10 +241,10 @@ export const ScanCleanupModal: React.FC<ScanCleanupModalProps> = ({
                   <button
                     onClick={() => setScope("selected")}
                     disabled={selectedPageIds.size === 0}
-                    className={`flex-1 py-2 rounded-lg text-xs font-medium border cursor-pointer disabled:opacity-40 ${
+                    className={`flex-1 py-2 text-xs font-semibold border cursor-pointer disabled:opacity-40 ${
                       scope === "selected"
-                        ? "bg-amber-500/20 border-amber-500 text-amber-300"
-                        : "bg-slate-800 border-slate-700 text-slate-300"
+                        ? "bg-[#c4a265] border-[#a67c3d] text-[#0c1f33]"
+                        : "bg-[#f6f1e8] border-[#cfc4b3] text-[#1c1915]"
                     }`}
                   >
                     Selected Pages ({selectedPageIds.size})
@@ -253,25 +253,25 @@ export const ScanCleanupModal: React.FC<ScanCleanupModalProps> = ({
               </div>
 
               {cleaning && (
-                <div className="bg-slate-800/70 border border-slate-700 rounded-xl p-3 flex items-center gap-2 text-xs text-slate-200">
-                  <Loader2 className="w-4 h-4 animate-spin text-amber-400" />
+                <div className="bg-[#ede6d9] border border-[#cfc4b3] p-3 flex items-center gap-2 text-xs text-[#1c1915]">
+                  <Loader2 className="w-4 h-4 animate-spin text-[#a67c3d]" />
                   <span>
                     Cleaning page {cleanProgress.done} of {cleanProgress.total}…
                   </span>
                 </div>
               )}
 
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
+              <div className="flex justify-end gap-2 pt-2 border-t border-[#d9d0c2]">
                 <button
                   onClick={onClose}
-                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium cursor-pointer"
+                  className="px-3 py-1.5 bg-[#ede6d9] hover:bg-[#dfd6c7] border border-[#cfc4b3] text-[#1c1915] text-xs font-medium cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   onClick={handleCleanScans}
                   disabled={cleaning}
-                  className="px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-40 text-white text-xs font-medium cursor-pointer"
+                  className="px-4 py-1.5 bg-[#0c1f33] hover:bg-[#16304a] disabled:opacity-40 text-[#fffaf3] text-xs font-semibold cursor-pointer"
                 >
                   {cleaning ? "Cleaning…" : "Clean Up Pages"}
                 </button>

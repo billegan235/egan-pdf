@@ -1912,7 +1912,7 @@ export function App() {
   );
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-slate-950 text-slate-100 overflow-hidden">
+    <div className="h-screen w-screen flex flex-col bg-[#f6f1e8] text-[#1c1915] overflow-hidden">
       <TopBar
         hasDocument={pages.length > 0}
         documentName={documentName}
@@ -1922,6 +1922,7 @@ export function App() {
         zoomMode={zoomMode}
         zoomPercent={customZoomScale * 100}
         canUndo={undoStack.length > 0}
+        undoCount={undoStack.length}
         canRedo={redoStack.length > 0}
         showThumbnails={showThumbnails}
         showPageGrid={showPageGrid}
@@ -2033,8 +2034,8 @@ export function App() {
           updateStatus.state === "downloading" ||
           updateStatus.state === "downloaded") &&
         updateStatus.version !== dismissedUpdateVersion && (
-          <div className="shrink-0 bg-emerald-950/90 border-b border-emerald-700/60 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-3 text-emerald-100">
+          <div className="shrink-0 bg-[#2f5d50] border-b border-[#c4a265] px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#fffaf3]">
+            <div className="flex items-center gap-3">
               {updateStatus.state === "available" && (
                 <span>
                   <strong className="font-semibold">Egan PDF v{updateStatus.version}</strong> is available.
@@ -2045,9 +2046,9 @@ export function App() {
                   <span>
                     Downloading Egan PDF v{updateStatus.version}… {updateStatus.percent ?? 0}%
                   </span>
-                  <div className="w-28 h-1.5 bg-emerald-900 rounded-full overflow-hidden">
+                  <div className="w-28 h-1.5 bg-[#1b3a31] overflow-hidden border border-[#c4a265]/40">
                     <div
-                      className="h-full bg-emerald-400 transition-all"
+                      className="h-full bg-[#c4a265] transition-all"
                       style={{ width: `${updateStatus.percent ?? 0}%` }}
                     />
                   </div>
@@ -2063,7 +2064,7 @@ export function App() {
               {updateStatus.state === "available" && (
                 <button
                   onClick={() => window.clearPdf?.updater.downloadUpdate()}
-                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium cursor-pointer"
+                  className="px-2.5 py-1 bg-[#0c1f33] hover:bg-[#16304a] border border-[#c4a265]/50 text-[#fffaf3] font-medium cursor-pointer"
                 >
                   {updateStatus.manualOnly ? "Download Installer (.dmg)" : "Download Update"}
                 </button>
@@ -2071,7 +2072,7 @@ export function App() {
               {updateStatus.state === "downloaded" && (
                 <button
                   onClick={() => window.clearPdf?.updater.installUpdate()}
-                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium cursor-pointer"
+                  className="px-2.5 py-1 bg-[#0c1f33] hover:bg-[#16304a] border border-[#c4a265]/50 text-[#fffaf3] font-medium cursor-pointer"
                 >
                   Restart &amp; Install
                 </button>
@@ -2079,7 +2080,7 @@ export function App() {
               {updateStatus.state !== "downloading" && (
                 <button
                   onClick={() => setDismissedUpdateVersion(updateStatus.version ?? "dismissed")}
-                  className="px-2 py-1 rounded-lg text-emerald-300/80 hover:text-emerald-100 cursor-pointer"
+                  className="px-2 py-1 text-[#d8e8e2] hover:text-[#fffaf3] cursor-pointer"
                 >
                   Dismiss
                 </button>
@@ -2090,39 +2091,39 @@ export function App() {
 
       {/* Dropped file choice bar */}
       {pendingDropAssets && (
-        <div className="shrink-0 bg-sky-950/90 border-b border-sky-700/60 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="text-sky-100">
+        <div className="shrink-0 bg-[#ede6d9] border-b border-[#cfc4b3] px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#1c1915]">
+          <span>
             Dropped <strong className="font-semibold">{pendingDropAssets[0].name}</strong>
             {pendingDropAssets.length > 1 ? ` (+${pendingDropAssets.length - 1} more)` : ""}:
           </span>
           <div className="flex flex-wrap gap-1.5">
             <button
               onClick={() => resolvePendingDrop("replace")}
-              className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-medium cursor-pointer"
+              className="px-2.5 py-1 bg-[#a67c3d] hover:bg-[#85602e] text-[#fffaf3] font-medium cursor-pointer"
             >
               Replace Page {currentPage}
             </button>
             <button
               onClick={() => resolvePendingDrop("insert-after")}
-              className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium cursor-pointer"
+              className="px-2.5 py-1 bg-[#0c1f33] hover:bg-[#16304a] text-[#fffaf3] font-medium cursor-pointer"
             >
               Insert After Page {currentPage}
             </button>
             <button
               onClick={() => resolvePendingDrop("append")}
-              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium cursor-pointer"
+              className="px-2.5 py-1 bg-[#fffaf3] hover:bg-[#f6f1e8] border border-[#cfc4b3] text-[#1c1915] font-medium cursor-pointer"
             >
               Append to End
             </button>
             <button
               onClick={() => resolvePendingDrop("open")}
-              className="px-2.5 py-1 rounded-lg bg-sky-700 hover:bg-sky-600 text-white font-medium cursor-pointer"
+              className="px-2.5 py-1 bg-[#2f5d50] hover:bg-[#244a3f] text-[#fffaf3] font-medium cursor-pointer"
             >
               Open in New Tab
             </button>
             <button
               onClick={() => resolvePendingDrop("cancel")}
-              className="px-2.5 py-1 rounded-lg text-slate-400 hover:text-slate-200 cursor-pointer"
+              className="px-2.5 py-1 text-[#6b6459] hover:text-[#1c1915] cursor-pointer"
             >
               Cancel
             </button>
@@ -2132,8 +2133,8 @@ export function App() {
 
       {/* Dropped document tab choice bar */}
       {pendingDropTab && (
-        <div className="shrink-0 bg-indigo-950/90 border-b border-indigo-600/60 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="text-indigo-100">
+        <div className="shrink-0 bg-[#ede6d9] border-b border-[#c4a265] px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#1c1915]">
+          <span>
             Combine <strong className="font-semibold">{pendingDropTab.documentName}</strong> (
             {pendingDropTab.pages.length}p) into{" "}
             <strong className="font-semibold">{documentName}</strong>:
@@ -2141,31 +2142,31 @@ export function App() {
           <div className="flex flex-wrap gap-1.5">
             <button
               onClick={() => resolvePendingDropTab("replace")}
-              className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-medium cursor-pointer"
+              className="px-2.5 py-1 bg-[#a67c3d] hover:bg-[#85602e] text-[#fffaf3] font-medium cursor-pointer"
             >
               Replace Page {currentPage}
             </button>
             <button
               onClick={() => resolvePendingDropTab("insert-after")}
-              className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium cursor-pointer"
+              className="px-2.5 py-1 bg-[#0c1f33] hover:bg-[#16304a] text-[#fffaf3] font-medium cursor-pointer"
             >
               Insert All After Page {currentPage}
             </button>
             <button
               onClick={() => resolvePendingDropTab("append")}
-              className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium cursor-pointer"
+              className="px-2.5 py-1 bg-[#2f5d50] hover:bg-[#244a3f] text-[#fffaf3] font-medium cursor-pointer"
             >
               Append to End
             </button>
             <button
               onClick={() => resolvePendingDropTab("pick")}
-              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 font-medium cursor-pointer"
+              className="px-2.5 py-1 bg-[#fffaf3] hover:bg-[#f6f1e8] border border-[#cfc4b3] text-[#1c1915] font-medium cursor-pointer"
             >
               Pick Specific Pages…
             </button>
             <button
               onClick={() => resolvePendingDropTab("cancel")}
-              className="px-2.5 py-1 rounded-lg text-slate-400 hover:text-slate-200 cursor-pointer"
+              className="px-2.5 py-1 text-[#6b6459] hover:text-[#1c1915] cursor-pointer"
             >
               Cancel
             </button>
@@ -2247,6 +2248,9 @@ export function App() {
               activeTool={activeTool}
               activeStamp={activeStamp}
               flattenOnSave={flattenOnSave}
+              canUndo={undoStack.length > 0}
+              undoCount={undoStack.length}
+              onUndo={handleUndo}
               onSetActiveTool={setActiveTool}
               onToggleFlattenOnSave={() => setFlattenOnSave((v) => !v)}
               onOpenStampModal={() => setShowStampModal(true)}
@@ -2513,10 +2517,10 @@ export function App() {
       {/* Toast */}
       {toast && (
         <div
-          className={`fixed bottom-4 right-4 z-50 px-4 py-2.5 rounded-xl shadow-2xl border text-xs font-medium ${
+          className={`fixed bottom-4 right-4 z-50 px-4 py-2.5 shadow-xl border text-xs font-medium ${
             toast.isError
-              ? "bg-rose-950/95 border-rose-500/50 text-rose-200"
-              : "bg-slate-900/95 border-slate-700 text-slate-100"
+              ? "bg-[#8f3d32] border-[#c4a265] text-[#fffaf3]"
+              : "bg-[#0c1f33] border-[#c4a265] text-[#fffaf3]"
           }`}
         >
           {toast.text}

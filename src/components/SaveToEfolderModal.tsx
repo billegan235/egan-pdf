@@ -262,18 +262,18 @@ export const SaveToEfolderModal: React.FC<SaveToEfolderModalProps> = ({
           : "Save to eFolder";
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="w-full max-w-2xl max-h-[90vh] flex flex-col bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-[#0c1f33]/65 backdrop-blur-xs flex items-center justify-center p-4">
+      <div className="w-full max-w-2xl max-h-[90vh] flex flex-col bg-[#fffaf3] border-2 border-[#c4a265] shadow-2xl overflow-hidden text-[#1c1915]">
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between shrink-0">
+        <div className="px-5 py-3.5 bg-[#0c1f33] border-b border-[#c4a265]/40 flex items-center justify-between shrink-0 text-[#fffaf3]">
           <div className="flex items-center gap-2 min-w-0">
-            <Building2 className="w-4 h-4 text-emerald-400 shrink-0" />
-            <h2 className="text-sm font-semibold text-slate-100">Save to Encompass eFolder</h2>
-            <span className="text-xs text-slate-400 truncate max-w-60">— {documentName}</span>
+            <Building2 className="w-4 h-4 text-[#c4a265] shrink-0" />
+            <h2 className="font-egan-display text-sm font-semibold">Save to Encompass eFolder</h2>
+            <span className="text-xs text-[#cfc4b3] truncate max-w-60">&mdash; {documentName}</span>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-slate-200 cursor-pointer"
+            className="p-1.5 hover:bg-[#16304a] text-[#cfc4b3] hover:text-[#fffaf3] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -282,21 +282,21 @@ export const SaveToEfolderModal: React.FC<SaveToEfolderModalProps> = ({
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
           {checkingStatus ? (
-            <div className="py-12 text-center space-y-2 text-xs text-slate-400">
-              <Loader2 className="w-6 h-6 animate-spin text-sky-400 mx-auto" />
+            <div className="py-12 text-center space-y-2 text-xs text-[#6b6459]">
+              <Loader2 className="w-6 h-6 animate-spin text-[#a67c3d] mx-auto" />
               <p>Checking Encompass connection…</p>
             </div>
           ) : !configured ? (
-            <div className="p-6 rounded-2xl bg-slate-800/60 border border-slate-700 text-center space-y-3">
-              <p className="text-sm font-medium text-slate-100">
+            <div className="p-6 bg-[#f6f1e8] border border-[#cfc4b3] text-center space-y-3">
+              <p className="font-egan-display text-sm font-semibold text-[#0c1f33]">
                 Encompass API credentials are not configured yet
               </p>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-[#6b6459]">
                 Connect your Encompass instance once to browse loans and save PDFs directly to eFolder.
               </p>
               <button
                 onClick={onOpenSettings}
-                className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-medium cursor-pointer"
+                className="px-4 py-2 bg-[#0c1f33] hover:bg-[#16304a] text-[#fffaf3] text-xs font-medium cursor-pointer"
               >
                 Open API Keys Settings
               </button>
@@ -305,12 +305,12 @@ export const SaveToEfolderModal: React.FC<SaveToEfolderModalProps> = ({
             <>
               {/* Step 1: Loan File Selector */}
               {selectedLoan && !pickingLoan ? (
-                <div className="p-3 rounded-xl bg-slate-800/70 border border-slate-700 flex items-center justify-between gap-3">
+                <div className="p-3 bg-[#f6f1e8] border border-[#cfc4b3] flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="text-[11px] text-slate-400">Destination Loan File</div>
-                    <div className="text-sm font-semibold text-slate-100 truncate">
+                    <div className="text-[11px] text-[#6b6459]">Destination Loan File</div>
+                    <div className="text-sm font-semibold text-[#0c1f33] truncate">
                       {selectedLoan.borrowerName}{" "}
-                      <span className="text-sky-400 font-medium">
+                      <span className="text-[#85602e] font-mono">
                         (#{selectedLoan.loanNumber || selectedLoan.loanGuid.slice(0, 8)})
                       </span>
                     </div>
@@ -318,22 +318,22 @@ export const SaveToEfolderModal: React.FC<SaveToEfolderModalProps> = ({
                   <button
                     type="button"
                     onClick={handleOpenLoanPicker}
-                    className="shrink-0 px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 text-xs font-medium cursor-pointer"
+                    className="shrink-0 px-3 py-1.5 bg-[#ede6d9] hover:bg-[#dfd6c7] border border-[#cfc4b3] text-[#1c1915] text-xs font-medium cursor-pointer"
                   >
                     Change Loan File…
                   </button>
                 </div>
               ) : (
-                <div className="p-4 rounded-2xl bg-slate-800/50 border border-slate-700 space-y-3">
+                <div className="p-4 bg-[#f6f1e8] border border-[#cfc4b3] space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-100">
+                    <span className="text-xs font-semibold text-[#0c1f33]">
                       Choose Encompass Loan File
                     </span>
                     {selectedLoan && (
                       <button
                         type="button"
                         onClick={() => setPickingLoan(false)}
-                        className="text-xs text-sky-400 hover:underline cursor-pointer"
+                        className="text-xs font-semibold text-[#85602e] hover:underline cursor-pointer"
                       >
                         Cancel
                       </button>
@@ -350,7 +350,7 @@ export const SaveToEfolderModal: React.FC<SaveToEfolderModalProps> = ({
                     <select
                       value={selectedFolder}
                       onChange={(e) => setSelectedFolder(e.target.value)}
-                      className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-100"
+                      className="px-2.5 py-1.5 bg-[#fffaf3] border border-[#cfc4b3] text-xs text-[#1c1915]"
                     >
                       <option value="ALL">All Folders</option>
                       {folders.map((f) => (
@@ -364,31 +364,31 @@ export const SaveToEfolderModal: React.FC<SaveToEfolderModalProps> = ({
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
                       placeholder="Borrower last name or loan #…"
-                      className="flex-1 min-w-[180px] px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-sky-500"
+                      className="flex-1 min-w-[180px] px-2.5 py-1.5 bg-[#fffaf3] border border-[#cfc4b3] text-xs text-[#1c1915] focus:outline-none focus:border-[#0c1f33]"
                     />
                     <button
                       type="submit"
                       disabled={searchingLoans}
-                      className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                      className="px-3 py-1.5 bg-[#0c1f33] hover:bg-[#16304a] disabled:opacity-50 text-[#fffaf3] text-xs font-medium flex items-center gap-1.5 cursor-pointer"
                     >
                       {searchingLoans ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
                       ) : (
-                        <Search className="w-3.5 h-3.5" />
+                        <Search className="w-3.5 h-3.5 text-[#c4a265]" />
                       )}
                       <span>Search</span>
                     </button>
                   </form>
 
                   {loanSearchError && (
-                    <div className="p-2.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-xs text-rose-300">
+                    <div className="p-2.5 bg-[#8f3d32]/10 border border-[#8f3d32]/40 text-xs text-[#8f3d32]">
                       {loanSearchError}
                     </div>
                   )}
 
                   {searchingLoans ? (
-                    <div className="py-6 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
-                      <Loader2 className="w-4 h-4 animate-spin text-sky-400" />
+                    <div className="py-6 text-center text-xs text-[#6b6459] flex items-center justify-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-[#a67c3d]" />
                       <span>Searching loan pipeline…</span>
                     </div>
                   ) : (
@@ -398,26 +398,26 @@ export const SaveToEfolderModal: React.FC<SaveToEfolderModalProps> = ({
                           key={loan.loanGuid}
                           type="button"
                           onClick={() => handlePickLoan(loan)}
-                          className={`w-full text-left p-2.5 rounded-xl border transition cursor-pointer ${
+                          className={`w-full text-left p-2.5 border transition cursor-pointer ${
                             selectedLoan?.loanGuid === loan.loanGuid
-                              ? "bg-sky-600/20 border-sky-500"
-                              : "bg-slate-900/70 hover:bg-slate-800 border-slate-700/80 hover:border-sky-500/50"
+                              ? "bg-[#c4a265]/20 border-[#a67c3d]"
+                              : "bg-[#fffaf3] hover:bg-[#ede6d9] border-[#cfc4b3] hover:border-[#a67c3d]"
                           }`}
                         >
                           <div className="flex items-center justify-between">
-                            <span className="text-xs font-semibold text-slate-100">
+                            <span className="text-xs font-semibold text-[#0c1f33]">
                               {loan.borrowerName}
                             </span>
-                            <span className="text-[11px] text-sky-400">#{loan.loanNumber}</span>
+                            <span className="text-[11px] font-mono text-[#85602e]">#{loan.loanNumber}</span>
                           </div>
-                          <div className="text-[11px] text-slate-400 mt-0.5">
+                          <div className="text-[11px] text-[#6b6459] mt-0.5">
                             {loan.loanFolder}
                             {loan.milestone ? ` · ${loan.milestone}` : ""}
                           </div>
                         </button>
                       ))}
                       {loans.length === 0 && !loanSearchError && (
-                        <p className="text-xs text-slate-400 text-center py-5">
+                        <p className="text-xs text-[#6b6459] text-center py-5">
                           No matching loans found. Search by borrower last name, loan number, or choose a folder above.
                         </p>
                       )}
@@ -430,38 +430,38 @@ export const SaveToEfolderModal: React.FC<SaveToEfolderModalProps> = ({
               {selectedLoan && !pickingLoan && (
                 <>
                   {pendingCompressedUploadBytes && (
-                    <div className="p-2.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-xs text-emerald-300">
+                    <div className="p-2.5 bg-[#2f5d50]/10 border border-[#2f5d50]/35 text-xs text-[#2f5d50]">
                       Uploading your newly compressed PDF ({formatSize(pendingCompressedUploadBytes.byteLength)}).
                     </div>
                   )}
 
                   {docsError && (
-                    <div className="p-2.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-xs text-rose-300">
+                    <div className="p-2.5 bg-[#8f3d32]/10 border border-[#8f3d32]/40 text-xs text-[#8f3d32]">
                       {docsError}
                     </div>
                   )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[11px] text-slate-400 mb-1">
+                      <label className="block text-[11px] text-[#6b6459] mb-1">
                         Attachment Title
                       </label>
                       <input
                         type="text"
                         value={uploadTitle}
                         onChange={(e) => setUploadTitle(e.target.value)}
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-sky-500"
+                        className="w-full px-2.5 py-1.5 bg-[#f6f1e8] border border-[#cfc4b3] text-xs text-[#1c1915] focus:outline-none focus:border-[#0c1f33]"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] text-slate-400 mb-1">
+                      <label className="block text-[11px] text-[#6b6459] mb-1">
                         PDF Filename
                       </label>
                       <input
                         type="text"
                         value={uploadFilename}
                         onChange={(e) => setUploadFilename(e.target.value)}
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-sky-500"
+                        className="w-full px-2.5 py-1.5 bg-[#f6f1e8] border border-[#cfc4b3] text-xs text-[#1c1915] focus:outline-none focus:border-[#0c1f33]"
                       />
                     </div>
                   </div>
@@ -478,12 +478,12 @@ export const SaveToEfolderModal: React.FC<SaveToEfolderModalProps> = ({
                   />
 
                   {!pendingCompressedUploadBytes && (
-                    <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer pt-1">
+                    <label className="flex items-center gap-2 text-xs text-[#1c1915] cursor-pointer pt-1">
                       <input
                         type="checkbox"
                         checked={compressBeforeUpload}
                         onChange={(e) => setCompressBeforeUpload(e.target.checked)}
-                        className="rounded border-slate-600 bg-slate-800 text-emerald-500"
+                        className="border-[#cfc4b3] bg-[#f6f1e8] accent-[#2f5d50]"
                       />
                       <span>Auto-compress under 10 MB before uploading</span>
                     </label>
@@ -491,10 +491,10 @@ export const SaveToEfolderModal: React.FC<SaveToEfolderModalProps> = ({
 
                   {uploadResult && (
                     <div
-                      className={`p-3 rounded-xl border text-xs space-y-2 ${
+                      className={`p-3 border text-xs space-y-2 ${
                         uploadResult.ok
-                          ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
-                          : "bg-rose-500/15 border-rose-500/40 text-rose-300"
+                          ? "bg-[#2f5d50]/10 border-[#2f5d50]/40 text-[#2f5d50]"
+                          : "bg-[#8f3d32]/10 border-[#8f3d32]/40 text-[#8f3d32]"
                       }`}
                     >
                       <div className="flex items-start gap-2">
@@ -509,9 +509,9 @@ export const SaveToEfolderModal: React.FC<SaveToEfolderModalProps> = ({
                         <button
                           type="button"
                           onClick={() => void executeUpload(true)}
-                          className="w-full py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-medium cursor-pointer"
+                          className="w-full py-1.5 bg-[#a67c3d] hover:bg-[#85602e] text-[#fffaf3] text-xs font-medium cursor-pointer"
                         >
-                          Loan Locked — Save to Unassigned Files Instead
+                          Loan Locked &mdash; Save to Unassigned Files Instead
                         </button>
                       )}
                     </div>
@@ -524,15 +524,15 @@ export const SaveToEfolderModal: React.FC<SaveToEfolderModalProps> = ({
 
         {/* Footer */}
         {!checkingStatus && configured && (
-          <div className="px-5 py-3.5 border-t border-slate-800 flex items-center justify-between gap-3 shrink-0 bg-slate-900/95">
-            <span className="text-[11px] text-slate-400">
+          <div className="px-5 py-3.5 border-t border-[#cfc4b3] flex items-center justify-between gap-3 shrink-0 bg-[#ede6d9]">
+            <span className="text-[11px] text-[#6b6459]">
               Non-destructive: adds a new attachment so original files stay untouched.
             </span>
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium cursor-pointer"
+                className="px-3 py-1.5 bg-[#fffaf3] hover:bg-[#f6f1e8] border border-[#cfc4b3] text-[#1c1915] text-xs font-medium cursor-pointer"
               >
                 {uploadResult?.ok ? "Done" : "Cancel"}
               </button>
@@ -541,7 +541,7 @@ export const SaveToEfolderModal: React.FC<SaveToEfolderModalProps> = ({
                   type="button"
                   onClick={() => void executeUpload(false)}
                   disabled={uploadDisabled}
-                  className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  className="px-4 py-1.5 bg-[#2f5d50] hover:bg-[#244a3f] disabled:opacity-40 text-[#fffaf3] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                 >
                   {uploading ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />

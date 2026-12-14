@@ -16,6 +16,7 @@ import {
   Stamp,
   Trash2,
   Type,
+  Undo2,
 } from "lucide-react";
 import type { RecentFileEntry, SavedStamp } from "../../electron/types";
 import { EGAN_TAB_DRAG_MIME } from "../lib/tabManager";
@@ -467,7 +468,7 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
-      className={`relative mx-auto bg-white shadow-2xl shadow-black/60 rounded-sm overflow-hidden shrink-0 ${
+      className={`relative mx-auto bg-white shadow-[0_12px_32px_-12px_rgba(12,31,51,0.28)] ring-1 ring-[#cfc4b3] overflow-hidden shrink-0 ${
         isDrawTool ? "cursor-crosshair" : ""
       }`}
     >
@@ -496,7 +497,7 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
                     y1={y1}
                     x2={x2}
                     y2={y2}
-                    stroke="#38bdf8"
+                    stroke="#a67c3d"
                     strokeWidth={sw + 6}
                     strokeLinecap="round"
                     strokeOpacity={0.45}
@@ -579,7 +580,7 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
                 e.stopPropagation();
                 onDeleteAnnotation(page.id, ann.id);
               }}
-              className="absolute -translate-x-1/2 -translate-y-1/2 z-20 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center shadow cursor-pointer"
+              className="absolute -translate-x-1/2 -translate-y-1/2 z-20 w-5 h-5 rounded-full bg-[#8f3d32] text-[#fffaf3] flex items-center justify-center shadow cursor-pointer"
               title="Remove line"
             >
               <Trash2 className="w-3 h-3" />
@@ -588,12 +589,12 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
         })}
 
       {renderError && (
-        <div className="absolute inset-0 flex items-center justify-center bg-slate-100 p-6 text-center">
-          <div className="max-w-sm space-y-1 text-slate-700">
-            <p className="text-xs font-semibold text-rose-700">
+        <div className="absolute inset-0 flex items-center justify-center bg-[#f6f1e8] p-6 text-center">
+          <div className="max-w-sm space-y-1 text-[#1c1915]">
+            <p className="text-xs font-semibold text-[#8f3d32]">
               Could not render Page {pageNumber}
             </p>
-            <p className="text-[11px] text-slate-500 break-words">{renderError}</p>
+            <p className="text-[11px] text-[#6b6459] break-words">{renderError}</p>
           </div>
         </div>
       )}
@@ -658,11 +659,11 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
               }
             }}
             className={`absolute group ${isEditing ? "cursor-text" : "cursor-move"} ${
-              isSel ? "ring-2 ring-sky-500 ring-offset-1" : ""
+              isSel ? "ring-2 ring-[#a67c3d] ring-offset-1" : ""
             }`}
           >
             {ann.kind === "whiteout" && (
-              <div className="w-full h-full bg-white border border-slate-300/60" />
+              <div className="w-full h-full bg-white border border-[#cfc4b3]/70" />
             )}
 
             {ann.kind === "highlight" && (
@@ -753,7 +754,7 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
                     fontSize: `${Math.max(12, ((ann.fontSize ?? 12) / 612) * displayWidthPx)}px`,
                     minHeight: "26px",
                   }}
-                  className="w-full h-full bg-white/95 text-slate-950 placeholder:text-slate-400 px-1.5 border border-sky-500 rounded-xs outline-none select-text cursor-text shadow-sm"
+                  className="w-full h-full bg-white/95 text-[#1c1915] placeholder:text-[#6b6459] px-1.5 border border-[#a67c3d] outline-none select-text cursor-text shadow-sm"
                 />
               ) : (
                 <div
@@ -793,7 +794,7 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
                     e.stopPropagation();
                     onDeleteAnnotation(page.id, ann.id);
                   }}
-                  className="absolute -top-3 -right-3 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center shadow cursor-pointer"
+                  className="absolute -top-3 -right-3 w-5 h-5 rounded-full bg-[#8f3d32] text-[#fffaf3] flex items-center justify-center shadow cursor-pointer"
                   title="Remove"
                 >
                   <Trash2 className="w-3 h-3" />
@@ -811,7 +812,7 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
                       });
                     }}
                     title="Drag to resize"
-                    className="absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 rounded-sm bg-sky-500 border border-white shadow cursor-nwse-resize"
+                    className="absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 bg-[#0c1f33] border border-[#c4a265] shadow cursor-nwse-resize"
                   />
                 )}
               </>
@@ -908,15 +909,15 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
               }}
               className={`absolute pointer-events-none border-2 ${
                 activeTool === "redact"
-                  ? "bg-black/75 border-rose-500"
-                  : "bg-white/90 border-sky-500"
+                  ? "bg-black/75 border-[#8f3d32]"
+                  : "bg-white/90 border-[#a67c3d]"
               }`}
             />
           );
         })()}
 
       {/* Subtle page badge */}
-      <div className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-slate-900/75 text-[10px] font-medium text-slate-200 pointer-events-none">
+      <div className="absolute bottom-2 right-2 px-2 py-0.5 bg-[#0c1f33]/85 text-[10px] font-medium text-[#fffaf3] border border-[#c4a265]/40 pointer-events-none">
         {pageNumber}
       </div>
     </div>
@@ -933,6 +934,9 @@ interface ContinuousViewerProps {
   activeTool: ActiveTool;
   activeStamp: SavedStamp | null;
   flattenOnSave: boolean;
+  canUndo?: boolean;
+  undoCount?: number;
+  onUndo?: () => void;
   onSetActiveTool: (tool: ActiveTool) => void;
   onToggleFlattenOnSave: () => void;
   onOpenStampModal: () => void;
@@ -959,6 +963,9 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
   activeTool,
   activeStamp,
   flattenOnSave,
+  canUndo = false,
+  undoCount = 0,
+  onUndo,
   onSetActiveTool,
   onToggleFlattenOnSave,
   onOpenStampModal,
@@ -1084,7 +1091,7 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
 
   return (
     <div
-      className="relative flex-1 flex flex-col bg-slate-950 overflow-hidden"
+      className="relative flex-1 flex flex-col bg-[#f6f1e8] overflow-hidden"
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes(EGAN_TAB_DRAG_MIME)) {
           e.preventDefault();
@@ -1115,15 +1122,15 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
     >
       {/* Floating Annotate / Markup Bar */}
       {pages.length > 0 && showAnnotateBar && (
-        <div className="shrink-0 bg-slate-900/90 border-b border-slate-800 px-3 py-1.5 space-y-1.5 select-none">
+        <div className="shrink-0 bg-[#fffaf3] border-b border-[#cfc4b3] px-3 py-1.5 space-y-1.5 select-none text-[#1c1915]">
           <div className="flex items-center justify-center gap-2 overflow-x-auto no-scrollbar">
             <button
               onClick={() => onSetActiveTool("select")}
               title="Select / Move / Scroll (Esc)"
-              className={`h-8 px-2.5 flex items-center gap-1.5 rounded-md border text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
+              className={`h-8 px-2.5 flex items-center gap-1.5 border text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
                 activeTool === "select"
-                  ? "bg-sky-600/25 text-sky-300 border-sky-500/40"
-                  : "bg-slate-800/90 hover:bg-slate-700/90 border-slate-700/70 text-slate-200"
+                  ? "bg-[#c4a265] text-[#0c1f33] border-[#a67c3d] font-semibold"
+                  : "bg-[#f6f1e8] hover:bg-[#ede6d9] border-[#cfc4b3] text-[#1c1915]"
               }`}
             >
               <MousePointer2 className="w-3.5 h-3.5 shrink-0" />
@@ -1131,7 +1138,7 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
             </button>
 
             {/* Draw & Highlight */}
-            <div className="h-8 flex items-center rounded-md bg-slate-800/90 border border-slate-700/70 overflow-hidden divide-x divide-slate-700/70 shrink-0">
+            <div className="h-8 flex items-center bg-[#f6f1e8] border border-[#cfc4b3] overflow-hidden divide-x divide-[#cfc4b3] shrink-0">
               {[
                 { id: "highlight", label: "Highlight", icon: Highlighter },
                 { id: "line", label: "Line", icon: Minus },
@@ -1147,10 +1154,8 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
                     onClick={() => onSetActiveTool(active ? "select" : (item.id as ActiveTool))}
                     className={`h-full px-2.5 flex items-center gap-1.5 text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
                       active
-                        ? item.id === "highlight"
-                          ? "bg-amber-500 text-slate-950"
-                          : "bg-sky-600 text-white"
-                        : "text-slate-200 hover:bg-slate-700/90"
+                        ? "bg-[#c4a265] text-[#0c1f33] font-semibold"
+                        : "text-[#1c1915] hover:bg-[#ede6d9]"
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -1161,14 +1166,14 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
             </div>
 
             {/* Text & Sign */}
-            <div className="h-8 flex items-center rounded-md bg-slate-800/90 border border-slate-700/70 overflow-hidden divide-x divide-slate-700/70 shrink-0">
+            <div className="h-8 flex items-center bg-[#f6f1e8] border border-[#cfc4b3] overflow-hidden divide-x divide-[#cfc4b3] shrink-0">
               <button
                 title={activeTool === "text" ? "Click again or press Esc to turn off" : "Insert Text Box"}
                 onClick={() => onSetActiveTool(activeTool === "text" ? "select" : "text")}
                 className={`h-full px-2.5 flex items-center gap-1.5 text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
                   activeTool === "text"
-                    ? "bg-sky-600 text-white"
-                    : "text-slate-200 hover:bg-slate-700/90"
+                    ? "bg-[#c4a265] text-[#0c1f33] font-semibold"
+                    : "text-[#1c1915] hover:bg-[#ede6d9]"
                 }`}
               >
                 <Type className="w-3.5 h-3.5 shrink-0" />
@@ -1180,8 +1185,8 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
                 onClick={() => onSetActiveTool(activeTool === "date" ? "select" : "date")}
                 className={`h-full px-2.5 flex items-center gap-1.5 text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
                   activeTool === "date"
-                    ? "bg-sky-600 text-white"
-                    : "text-slate-200 hover:bg-slate-700/90"
+                    ? "bg-[#c4a265] text-[#0c1f33] font-semibold"
+                    : "text-[#1c1915] hover:bg-[#ede6d9]"
                 }`}
               >
                 <Calendar className="w-3.5 h-3.5 shrink-0" />
@@ -1202,8 +1207,8 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
                 }}
                 className={`h-full px-2.5 flex items-center gap-1.5 text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
                   activeTool === "stamp"
-                    ? "bg-sky-600 text-white"
-                    : "text-slate-200 hover:bg-slate-700/90"
+                    ? "bg-[#c4a265] text-[#0c1f33] font-semibold"
+                    : "text-[#1c1915] hover:bg-[#ede6d9]"
                 }`}
               >
                 <PenTool className="w-3.5 h-3.5 shrink-0" />
@@ -1215,22 +1220,22 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
               <button
                 onClick={onOpenStampModal}
                 title="Manage Signatures & Stamps"
-                className="h-full px-2.5 flex items-center gap-1.5 text-xs font-medium leading-none whitespace-nowrap shrink-0 text-slate-300 hover:text-white hover:bg-slate-700/90 transition cursor-pointer"
+                className="h-full px-2.5 flex items-center gap-1.5 text-xs font-medium leading-none whitespace-nowrap shrink-0 text-[#6b6459] hover:text-[#1c1915] hover:bg-[#ede6d9] transition cursor-pointer"
               >
-                <Stamp className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <Stamp className="w-3.5 h-3.5 text-[#a67c3d] shrink-0" />
                 <span>Stamps</span>
               </button>
             </div>
 
             {/* Cover & Redact */}
-            <div className="h-8 flex items-center rounded-md bg-slate-800/90 border border-slate-700/70 overflow-hidden divide-x divide-slate-700/70 shrink-0">
+            <div className="h-8 flex items-center bg-[#f6f1e8] border border-[#cfc4b3] overflow-hidden divide-x divide-[#cfc4b3] shrink-0">
               <button
                 title={activeTool === "whiteout" ? "Click again or press Esc to turn off" : "Whiteout Box"}
                 onClick={() => onSetActiveTool(activeTool === "whiteout" ? "select" : "whiteout")}
                 className={`h-full px-2.5 flex items-center gap-1.5 text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
                   activeTool === "whiteout"
-                    ? "bg-sky-600 text-white"
-                    : "text-slate-200 hover:bg-slate-700/90"
+                    ? "bg-[#c4a265] text-[#0c1f33] font-semibold"
+                    : "text-[#1c1915] hover:bg-[#ede6d9]"
                 }`}
               >
                 <Eraser className="w-3.5 h-3.5 shrink-0" />
@@ -1246,8 +1251,8 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
                 onClick={() => onSetActiveTool(activeTool === "redact" ? "select" : "redact")}
                 className={`h-full px-2.5 flex items-center gap-1.5 text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
                   activeTool === "redact"
-                    ? "bg-rose-600 text-white"
-                    : "text-slate-200 hover:bg-slate-700/90"
+                    ? "bg-[#8f3d32] text-[#fffaf3] font-semibold"
+                    : "text-[#8f3d32] hover:bg-[#8f3d32]/10"
                 }`}
               >
                 <EyeOff className="w-3.5 h-3.5 shrink-0" />
@@ -1257,23 +1262,41 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
 
             <label
               title="Permanently locks form fields, signatures, and edits into the PDF when saving so nothing can be moved or changed later"
-              className="h-8 px-2.5 flex items-center gap-1.5 rounded-md bg-slate-800/70 border border-slate-700/60 text-xs font-medium leading-none text-slate-300 hover:text-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
+              className="h-8 px-2.5 flex items-center gap-1.5 bg-[#f6f1e8] border border-[#cfc4b3] text-xs font-medium leading-none text-[#1c1915] hover:bg-[#ede6d9] whitespace-nowrap shrink-0 cursor-pointer"
             >
               <input
                 type="checkbox"
                 checked={flattenOnSave}
                 onChange={onToggleFlattenOnSave}
-                className="rounded border-slate-600 bg-slate-800 text-sky-500"
+                className="border-[#cfc4b3] bg-[#fffaf3] accent-[#2f5d50]"
               />
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <ShieldCheck className="w-3.5 h-3.5 text-[#2f5d50] shrink-0" />
               <span>Lock Edits</span>
             </label>
+
+            {onUndo && (
+              <button
+                type="button"
+                onClick={onUndo}
+                disabled={!canUndo}
+                title="Undo last action (⌘Z)"
+                className="undo-prominent-btn h-8 px-2.5 border border-[#a67c3d] flex items-center gap-1.5 text-xs leading-none whitespace-nowrap shrink-0 transition cursor-pointer disabled:pointer-events-none"
+              >
+                <Undo2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Undo</span>
+                {undoCount > 0 && (
+                  <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold leading-none bg-[#0c1f33] text-[#fffaf3]">
+                    {undoCount}
+                  </span>
+                )}
+              </button>
+            )}
           </div>
 
           {/* Contextual Highlight / Shape Controls */}
           {(activeTool === "highlight" || selectedAnnInfo?.ann.kind === "highlight") && (
-            <div className="flex items-center justify-center gap-2 pt-1.5 border-t border-slate-800/80 text-xs text-slate-300">
-              <span className="text-slate-400">Highlight Color:</span>
+            <div className="flex items-center justify-center gap-2 pt-1.5 border-t border-[#d9d0c2] text-xs text-[#1c1915]">
+              <span className="text-[#6b6459]">Highlight Color:</span>
               {HIGHLIGHT_SWATCHES.map((s) => {
                 const current =
                   selectedAnnInfo?.ann.kind === "highlight"
@@ -1293,12 +1316,12 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
                     }}
                     style={{ backgroundColor: s.color }}
                     className={`w-5 h-5 rounded-full border-2 cursor-pointer transition ${
-                      current === s.color ? "border-white scale-110" : "border-slate-700"
+                      current === s.color ? "border-[#0c1f33] scale-110" : "border-[#cfc4b3]"
                     }`}
                   />
                 );
               })}
-              <span className="text-slate-500 ml-2">Drag across text or area</span>
+              <span className="text-[#6b6459] ml-2">Drag across text or area</span>
             </div>
           )}
 
@@ -1308,9 +1331,9 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
             selectedAnnInfo?.ann.kind === "line" ||
             selectedAnnInfo?.ann.kind === "rectangle" ||
             selectedAnnInfo?.ann.kind === "circle") && (
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-1.5 border-t border-slate-800/80 text-xs text-slate-300">
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-1.5 border-t border-[#d9d0c2] text-xs text-[#1c1915]">
               <div className="flex items-center gap-1.5">
-                <span className="text-slate-400">Color:</span>
+                <span className="text-[#6b6459]">Color:</span>
                 {SHAPE_SWATCHES.map((s) => {
                   const selShape =
                     selectedAnnInfo &&
@@ -1335,7 +1358,7 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
                       }}
                       style={{ backgroundColor: s.color }}
                       className={`w-5 h-5 rounded-full border-2 cursor-pointer transition ${
-                        current === s.color ? "border-white scale-110" : "border-slate-700"
+                        current === s.color ? "border-[#0c1f33] scale-110" : "border-[#cfc4b3]"
                       }`}
                     />
                   );
@@ -1346,7 +1369,7 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
                 activeTool === "circle" ||
                 selectedAnnInfo?.ann.kind === "rectangle" ||
                 selectedAnnInfo?.ann.kind === "circle") && (
-                <div className="h-7 flex items-center rounded-md bg-slate-800/90 border border-slate-700/70 overflow-hidden divide-x divide-slate-700/70">
+                <div className="h-7 flex items-center bg-[#f6f1e8] border border-[#cfc4b3] overflow-hidden divide-x divide-[#cfc4b3]">
                   {(() => {
                     const selBox =
                       selectedAnnInfo &&
@@ -1367,7 +1390,7 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
                             }
                           }}
                           className={`h-full px-2.5 text-xs font-medium leading-none cursor-pointer transition ${
-                            !isFilled ? "bg-sky-600 text-white" : "text-slate-300 hover:bg-slate-700/90 hover:text-white"
+                            !isFilled ? "bg-[#0c1f33] text-[#fffaf3]" : "text-[#6b6459] hover:bg-[#ede6d9] hover:text-[#1c1915]"
                           }`}
                         >
                           Outline
@@ -1384,7 +1407,7 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
                             }
                           }}
                           className={`h-full px-2.5 text-xs font-medium leading-none cursor-pointer transition ${
-                            isFilled ? "bg-sky-600 text-white" : "text-slate-300 hover:bg-slate-700/90 hover:text-white"
+                            isFilled ? "bg-[#0c1f33] text-[#fffaf3]" : "text-[#6b6459] hover:bg-[#ede6d9] hover:text-[#1c1915]"
                           }`}
                         >
                           Shaded Fill
@@ -1395,7 +1418,7 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
                 </div>
               )}
 
-              <div className="h-7 flex items-center rounded-md bg-slate-800/90 border border-slate-700/70 overflow-hidden divide-x divide-slate-700/70">
+              <div className="h-7 flex items-center bg-[#f6f1e8] border border-[#cfc4b3] overflow-hidden divide-x divide-[#cfc4b3]">
                 {STROKE_OPTIONS.map((opt) => {
                   const selShape =
                     selectedAnnInfo &&
@@ -1420,8 +1443,8 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
                       }}
                       className={`h-full px-2.5 text-xs font-medium leading-none cursor-pointer transition ${
                         currentW === opt.value
-                          ? "bg-sky-600 text-white"
-                          : "text-slate-300 hover:bg-slate-700/90 hover:text-white"
+                          ? "bg-[#0c1f33] text-[#fffaf3]"
+                          : "text-[#6b6459] hover:bg-[#ede6d9] hover:text-[#1c1915]"
                       }`}
                     >
                       {opt.label}
@@ -1430,7 +1453,7 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
                 })}
               </div>
 
-              <span className="text-slate-500">Hold Shift for straight / square</span>
+              <span className="text-[#6b6459]">Hold Shift for straight / square</span>
             </div>
           )}
         </div>
@@ -1443,38 +1466,38 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
       >
         {pages.length === 0 ? (
           <div className="min-h-full flex flex-col items-center justify-center gap-4 py-4">
-            <div className="max-w-lg w-full rounded-3xl border-2 border-dashed border-slate-800 bg-slate-900/40 p-10 text-center space-y-5">
-              <div className="w-14 h-14 rounded-2xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center mx-auto">
-                <FilePlus2 className="w-7 h-7 text-sky-400" />
+            <div className="max-w-lg w-full border-2 border-dashed border-[#cfc4b3] bg-[#fffaf3] p-10 text-center space-y-5 shadow-[0_12px_32px_-16px_rgba(12,31,51,0.18)]">
+              <div className="w-14 h-14 bg-[#0c1f33] border border-[#c4a265] flex items-center justify-center mx-auto">
+                <FilePlus2 className="w-7 h-7 text-[#c4a265]" />
               </div>
               <div className="space-y-1.5">
-                <h1 className="text-xl font-semibold text-slate-100">
+                <h1 className="font-egan-display text-2xl font-bold text-[#0c1f33]">
                   Drop anything here
                 </h1>
-                <p className="text-xs text-slate-400 leading-relaxed">
-                  PDFs, Word docs (.docx, .doc), iPhone photos (.heic), JPG, PNG, and scans — always opens in locked <span className="text-slate-200 font-medium">single-page continuous scroll</span> with zero ads or accounts.
+                <p className="text-xs text-[#6b6459] leading-relaxed">
+                  PDFs, Word docs (.docx, .doc), iPhone photos (.heic), JPG, PNG, and scans &mdash; always opens in locked <span className="text-[#1c1915] font-semibold">single-page continuous scroll</span> with zero ads or accounts.
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
                 <button
                   onClick={onOpenFile}
-                  className="px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-2 shadow-lg shadow-sky-900/30 cursor-pointer"
+                  className="px-4 py-2.5 bg-[#0c1f33] hover:bg-[#16304a] border border-[#c4a265] text-[#fffaf3] text-xs font-semibold flex items-center gap-2 cursor-pointer"
                 >
-                  <FolderOpen className="w-4 h-4" />
+                  <FolderOpen className="w-4 h-4 text-[#c4a265]" />
                   <span>Open File…</span>
                 </button>
                 <button
                   onClick={onOpenEncompass}
-                  className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-xs font-semibold flex items-center gap-2 cursor-pointer"
+                  className="px-4 py-2.5 bg-[#ede6d9] hover:bg-[#dfd6c7] border border-[#cfc4b3] text-[#1c1915] text-xs font-semibold flex items-center gap-2 cursor-pointer"
                 >
-                  <Building2 className="w-4 h-4 text-emerald-400" />
+                  <Building2 className="w-4 h-4 text-[#2f5d50]" />
                   <span>Browse Encompass eFolder</span>
                 </button>
               </div>
             </div>
 
             {recentFiles.length > 0 && (
-              <div className="max-w-lg w-full rounded-2xl border border-slate-800 bg-slate-900/60 overflow-hidden shadow-lg shadow-black/25">
+              <div className="max-w-lg w-full border border-[#cfc4b3] bg-[#fffaf3] overflow-hidden shadow-md">
                 <RecentFilesList
                   entries={recentFiles}
                   onSelect={onOpenRecent}
@@ -1512,9 +1535,9 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
 
       {/* Drag-over Visual Overlay */}
       {dragKind && (
-        <div className="absolute inset-0 z-40 bg-sky-950/75 backdrop-blur-xs border-4 border-dashed border-sky-400 flex items-center justify-center pointer-events-none">
-          <div className="bg-slate-900 border border-sky-500/50 rounded-2xl px-6 py-4 text-center shadow-2xl">
-            <p className="text-sm font-semibold text-sky-300">
+        <div className="absolute inset-0 z-40 bg-[#0c1f33]/75 backdrop-blur-xs border-4 border-dashed border-[#c4a265] flex items-center justify-center pointer-events-none">
+          <div className="bg-[#fffaf3] border border-[#c4a265] px-6 py-4 text-center shadow-2xl">
+            <p className="font-egan-display text-sm font-semibold text-[#0c1f33]">
               {dragKind === "tab"
                 ? "Drop tab here to combine, insert, or replace pages"
                 : "Drop PDF, Word doc, or photo to open or add pages"}

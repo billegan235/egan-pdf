@@ -67,16 +67,16 @@ export const CompressModal: React.FC<CompressModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between">
+    <div className="fixed inset-0 z-50 bg-[#0c1f33]/65 backdrop-blur-xs flex items-center justify-center p-4">
+      <div className="w-full max-w-md bg-[#fffaf3] border-2 border-[#c4a265] shadow-2xl overflow-hidden text-[#1c1915]">
+        <div className="px-5 py-3.5 bg-[#0c1f33] border-b border-[#c4a265]/40 flex items-center justify-between text-[#fffaf3]">
           <div className="flex items-center gap-2">
-            <Minimize2 className="w-4 h-4 text-emerald-400" />
-            <h2 className="text-sm font-semibold text-slate-100">Shrink Under Target MB</h2>
+            <Minimize2 className="w-4 h-4 text-[#c4a265]" />
+            <h2 className="font-egan-display text-sm font-semibold">Shrink Under Target MB</h2>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-slate-200 cursor-pointer"
+            className="p-1.5 hover:bg-[#16304a] text-[#cfc4b3] hover:text-[#fffaf3] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -84,7 +84,7 @@ export const CompressModal: React.FC<CompressModalProps> = ({
 
         <div className="p-5 space-y-4">
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-2">
+            <label className="block text-xs font-semibold text-[#0c1f33] mb-2">
               Portal Upload Limit
             </label>
             <div className="grid grid-cols-4 gap-2 mb-2">
@@ -95,10 +95,10 @@ export const CompressModal: React.FC<CompressModalProps> = ({
                     setTargetMb(mb);
                     setCustomMb(String(mb));
                   }}
-                  className={`py-2 rounded-lg text-xs font-medium border transition cursor-pointer ${
+                  className={`py-2 text-xs font-semibold border transition cursor-pointer ${
                     targetMb === mb
-                      ? "bg-emerald-600/25 border-emerald-500 text-emerald-300"
-                      : "bg-slate-800 border-slate-700 text-slate-300 hover:border-slate-500"
+                      ? "bg-[#2f5d50] border-[#2f5d50] text-[#fffaf3]"
+                      : "bg-[#f6f1e8] border-[#cfc4b3] text-[#1c1915] hover:border-[#a67c3d]"
                   }`}
                 >
                   Under {mb} MB
@@ -106,7 +106,7 @@ export const CompressModal: React.FC<CompressModalProps> = ({
               ))}
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-xs text-slate-400">Custom limit (MB):</span>
+              <span className="text-xs text-[#6b6459]">Custom limit (MB):</span>
               <input
                 type="number"
                 step="0.5"
@@ -117,44 +117,44 @@ export const CompressModal: React.FC<CompressModalProps> = ({
                   const n = parseFloat(e.target.value);
                   if (!Number.isNaN(n) && n > 0) setTargetMb(n);
                 }}
-                className="w-24 px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-emerald-500"
+                className="w-24 px-2.5 py-1 bg-[#f6f1e8] border border-[#cfc4b3] text-xs text-[#1c1915] focus:outline-none focus:border-[#0c1f33]"
               />
             </div>
           </div>
 
           <div className="space-y-2 pt-1">
-            <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+            <label className="flex items-center gap-2 text-xs text-[#1c1915] cursor-pointer">
               <input
                 type="checkbox"
                 checked={grayscale}
                 onChange={(e) => setGrayscale(e.target.checked)}
-                className="rounded border-slate-600 bg-slate-800 text-emerald-500"
+                className="border-[#cfc4b3] bg-[#f6f1e8] accent-[#2f5d50]"
               />
               <span>Convert scans to crisp grayscale (much smaller files)</span>
             </label>
-            <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+            <label className="flex items-center gap-2 text-xs text-[#1c1915] cursor-pointer">
               <input
                 type="checkbox"
                 checked={flatten}
                 onChange={(e) => setFlatten(e.target.checked)}
-                className="rounded border-slate-600 bg-slate-800 text-emerald-500"
+                className="border-[#cfc4b3] bg-[#f6f1e8] accent-[#2f5d50]"
               />
               <span>Lock in all changes (forms &amp; signatures) for lender portals</span>
             </label>
           </div>
 
           {running && (
-            <div className="bg-slate-800/70 border border-slate-700 rounded-xl p-3 space-y-2">
-              <div className="flex items-center justify-between text-xs text-slate-300">
+            <div className="bg-[#ede6d9] border border-[#cfc4b3] p-3 space-y-2">
+              <div className="flex items-center justify-between text-xs text-[#1c1915]">
                 <span className="flex items-center gap-1.5">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2f5d50]" />
                   <span>{progressText || "Compressing…"}</span>
                 </span>
-                <span>{progressPct}%</span>
+                <span className="font-mono">{progressPct}%</span>
               </div>
-              <div className="h-1.5 bg-slate-900 rounded-full overflow-hidden">
+              <div className="h-1.5 bg-[#dfd6c7] overflow-hidden">
                 <div
-                  className="h-full bg-emerald-500 transition-all"
+                  className="h-full bg-[#2f5d50] transition-all"
                   style={{ width: `${progressPct}%` }}
                 />
               </div>
@@ -162,24 +162,24 @@ export const CompressModal: React.FC<CompressModalProps> = ({
           )}
 
           {error && (
-            <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-xs text-rose-300">
+            <div className="p-3 bg-[#8f3d32]/10 border border-[#8f3d32]/40 text-xs text-[#8f3d32]">
               {error}
             </div>
           )}
 
           {result && (
-            <div className="bg-slate-800/80 border border-slate-700 rounded-xl p-3.5 space-y-3">
+            <div className="bg-[#f6f1e8] border border-[#cfc4b3] p-3.5 space-y-3">
               <div className="flex items-start gap-2.5">
                 <CheckCircle2
                   className={`w-4 h-4 mt-0.5 shrink-0 ${
-                    result.hitTarget ? "text-emerald-400" : "text-amber-400"
+                    result.hitTarget ? "text-[#2f5d50]" : "text-[#a67c3d]"
                   }`}
                 />
                 <div className="text-xs space-y-1">
-                  <div className="font-semibold text-slate-100">
-                    {formatMb(result.originalBytes)} → {formatMb(result.finalBytes)}
+                  <div className="font-semibold text-[#0c1f33]">
+                    {formatMb(result.originalBytes)} &rarr; {formatMb(result.finalBytes)}
                   </div>
-                  <div className="text-slate-400">
+                  <div className="text-[#6b6459]">
                     Preset: {result.presetLabel}
                     {!result.hitTarget &&
                       ` (smallest readable size reached; target was ${targetMb} MB)`}
@@ -193,13 +193,13 @@ export const CompressModal: React.FC<CompressModalProps> = ({
                     await onApplyCompressedBytes(result.bytes);
                     onClose();
                   }}
-                  className="flex-1 py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium cursor-pointer"
+                  className="flex-1 py-1.5 px-3 bg-[#2f5d50] hover:bg-[#244a3f] text-[#fffaf3] text-xs font-semibold cursor-pointer"
                 >
                   Apply to Document
                 </button>
                 <button
                   onClick={handleExportCopy}
-                  className="py-1.5 px-3 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                  className="py-1.5 px-3 bg-[#ede6d9] hover:bg-[#dfd6c7] border border-[#cfc4b3] text-[#1c1915] text-xs font-medium flex items-center gap-1.5 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>Save Copy…</span>
@@ -214,26 +214,26 @@ export const CompressModal: React.FC<CompressModalProps> = ({
                       ? `Upload compressed PDF to ${activeLoan.borrowerName} (#${activeLoan.loanNumber})`
                       : "Choose a loan and upload compressed PDF to Encompass eFolder"
                   }
-                  className="w-full py-1.5 px-3 rounded-lg bg-sky-600/25 hover:bg-sky-600/35 border border-sky-500/40 text-sky-300 text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="w-full py-1.5 px-3 bg-[#0c1f33] hover:bg-[#16304a] border border-[#c4a265] text-[#fffaf3] text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <FileUp className="w-3.5 h-3.5" />
+                  <FileUp className="w-3.5 h-3.5 text-[#c4a265]" />
                   <span>Save Compressed PDF to eFolder…</span>
                 </button>
               </div>
             </div>
           )}
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
+          <div className="flex justify-end gap-2 pt-2 border-t border-[#d9d0c2]">
             <button
               onClick={onClose}
-              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium cursor-pointer"
+              className="px-3 py-1.5 bg-[#ede6d9] hover:bg-[#dfd6c7] border border-[#cfc4b3] text-[#1c1915] text-xs font-medium cursor-pointer"
             >
               Close
             </button>
             <button
               onClick={handleCompress}
               disabled={running || pages.length === 0}
-              className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-medium cursor-pointer"
+              className="px-4 py-1.5 bg-[#2f5d50] hover:bg-[#244a3f] disabled:opacity-40 text-[#fffaf3] text-xs font-semibold cursor-pointer"
             >
               {running ? "Compressing…" : "Compress PDF"}
             </button>

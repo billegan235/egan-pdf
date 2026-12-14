@@ -148,25 +148,25 @@ export const PageGridView: React.FC<PageGridViewProps> = ({
   const tileConf = TILE_WIDTHS[tileSize];
 
   return (
-    <div className="flex-1 flex flex-col bg-slate-950 overflow-hidden select-none">
+    <div className="flex-1 flex flex-col bg-[#f6f1e8] overflow-hidden select-none text-[#1c1915]">
       {/* Top Grid Organizer Bar */}
-      <div className="shrink-0 bg-slate-900/95 border-b border-slate-800 px-4 py-2 flex flex-wrap items-center justify-between gap-2">
+      <div className="shrink-0 bg-[#ede6d9] border-b border-[#cfc4b3] px-4 py-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 shrink-0">
-          <LayoutGrid className="w-4 h-4 text-sky-400 shrink-0" />
-          <span className="text-xs font-semibold text-slate-100">
+          <LayoutGrid className="w-4 h-4 text-[#a67c3d] shrink-0" />
+          <span className="font-egan-display text-sm font-bold text-[#0c1f33]">
             Organize Pages ({pages.length})
           </span>
-          <div className="flex items-center h-7 rounded-md bg-slate-800/90 border border-slate-700/70 overflow-hidden divide-x divide-slate-700/70 text-[11px]">
+          <div className="flex items-center h-7 bg-[#fffaf3] border border-[#cfc4b3] overflow-hidden divide-x divide-[#cfc4b3] text-[11px]">
             <button
               onClick={onSelectAll}
-              className="h-full px-2 text-slate-300 hover:text-white hover:bg-slate-700/80 cursor-pointer"
+              className="h-full px-2 text-[#1c1915] hover:bg-[#f6f1e8] cursor-pointer"
             >
               Select All
             </button>
             {selectedCount > 0 && (
               <button
                 onClick={onClearSelection}
-                className="h-full px-2 text-sky-300 hover:text-white hover:bg-slate-700/80 cursor-pointer"
+                className="h-full px-2 text-[#85602e] font-semibold hover:bg-[#f6f1e8] cursor-pointer"
               >
                 Clear ({selectedCount})
               </button>
@@ -179,12 +179,12 @@ export const PageGridView: React.FC<PageGridViewProps> = ({
           {pages.length > 1 && (
             <form
               onSubmit={handleMoveSubmit}
-              className="h-8 px-2 flex items-center gap-1.5 rounded-md bg-slate-800/90 border border-slate-700/70"
+              className="h-8 px-2 flex items-center gap-1.5 bg-[#fffaf3] border border-[#cfc4b3]"
             >
-              <span className="text-xs text-slate-300 whitespace-nowrap">
+              <span className="text-xs text-[#6b6459] whitespace-nowrap">
                 {selectedCount > 1 ? `Move ${selectedCount} pgs` : `Move Pg ${firstSelectedOneBased}`}
               </span>
-              <span className="text-xs text-slate-500">→</span>
+              <span className="text-xs text-[#6b6459]">&rarr;</span>
               <input
                 type="number"
                 min={1}
@@ -193,12 +193,12 @@ export const PageGridView: React.FC<PageGridViewProps> = ({
                 onChange={(e) => setMoveTargetInput(e.target.value)}
                 placeholder={`1–${pages.length}`}
                 aria-label="Target page number in grid"
-                className="w-16 h-5 px-1.5 text-center rounded bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-sky-500"
+                className="w-16 h-5 px-1.5 text-center bg-[#f6f1e8] border border-[#cfc4b3] text-xs text-[#1c1915] focus:outline-none focus:border-[#0c1f33]"
               />
               <button
                 type="submit"
                 disabled={!moveTargetInput.trim()}
-                className="h-5 px-2 rounded bg-sky-600 hover:bg-sky-500 disabled:opacity-40 disabled:pointer-events-none text-white text-[11px] font-medium flex items-center gap-1 cursor-pointer"
+                className="h-5 px-2 bg-[#0c1f33] hover:bg-[#16304a] disabled:opacity-40 disabled:pointer-events-none text-[#fffaf3] text-[11px] font-medium flex items-center gap-1 cursor-pointer"
               >
                 <span>Move</span>
                 <ArrowRight className="w-3 h-3" />
@@ -206,14 +206,14 @@ export const PageGridView: React.FC<PageGridViewProps> = ({
               <button
                 type="button"
                 onClick={() => onMovePagesToPosition(targetIdsForMove, 1)}
-                className="h-5 px-1.5 rounded bg-slate-700/80 hover:bg-slate-700 text-[11px] text-slate-200 cursor-pointer"
+                className="h-5 px-1.5 bg-[#ede6d9] hover:bg-[#dfd6c7] border border-[#cfc4b3] text-[11px] text-[#1c1915] cursor-pointer"
               >
                 First
               </button>
               <button
                 type="button"
                 onClick={() => onMovePagesToPosition(targetIdsForMove, pages.length)}
-                className="h-5 px-1.5 rounded bg-slate-700/80 hover:bg-slate-700 text-[11px] text-slate-200 cursor-pointer"
+                className="h-5 px-1.5 bg-[#ede6d9] hover:bg-[#dfd6c7] border border-[#cfc4b3] text-[11px] text-[#1c1915] cursor-pointer"
               >
                 Last
               </button>
@@ -222,54 +222,54 @@ export const PageGridView: React.FC<PageGridViewProps> = ({
 
           <form
             onSubmit={handleInsertSubmit}
-            className="h-8 px-2 flex items-center gap-1.5 rounded-md bg-slate-800/90 border border-slate-700/70"
+            className="h-8 px-2 flex items-center gap-1.5 bg-[#fffaf3] border border-[#cfc4b3]"
           >
-            <FilePlus2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-            <span className="text-xs text-slate-300">Insert</span>
+            <FilePlus2 className="w-3.5 h-3.5 text-[#a67c3d] shrink-0" />
+            <span className="text-xs text-[#6b6459]">Insert</span>
             <select
               value={insertMode}
               onChange={(e) => setInsertMode(e.target.value as "after" | "before")}
-              className="h-5 px-1 rounded bg-slate-900 border border-slate-700 text-[11px] text-slate-100"
+              className="h-5 px-1 bg-[#f6f1e8] border border-[#cfc4b3] text-[11px] text-[#1c1915]"
             >
               <option value="after">After</option>
               <option value="before">Before</option>
             </select>
-            <span className="text-[11px] text-slate-400">Pg</span>
+            <span className="text-[11px] text-[#6b6459]">Pg</span>
             <input
               type="number"
               min={1}
               max={pages.length}
               value={insertPageInput}
               onChange={(e) => setInsertPageInput(e.target.value)}
-              className="w-12 h-5 px-1 text-center rounded bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-sky-500"
+              className="w-12 h-5 px-1 text-center bg-[#f6f1e8] border border-[#cfc4b3] text-xs text-[#1c1915] focus:outline-none focus:border-[#0c1f33]"
             />
             <button
               type="submit"
-              className="h-5 px-2 rounded bg-slate-700 hover:bg-sky-600 text-slate-100 hover:text-white text-[11px] font-medium cursor-pointer"
+              className="h-5 px-2 bg-[#0c1f33] hover:bg-[#16304a] text-[#fffaf3] text-[11px] font-medium cursor-pointer"
             >
               File…
             </button>
           </form>
 
           {selectedCount > 0 && (
-            <div className="h-8 flex items-center rounded-md bg-slate-800/90 border border-slate-700/70 overflow-hidden divide-x divide-slate-700/70">
+            <div className="h-8 flex items-center bg-[#fffaf3] border border-[#cfc4b3] overflow-hidden divide-x divide-[#cfc4b3]">
               <button
                 onClick={() => onRotatePages(selectedPageIds)}
-                className="h-full px-2.5 flex items-center gap-1 text-xs font-medium text-slate-200 hover:bg-slate-700/90 cursor-pointer"
+                className="h-full px-2.5 flex items-center gap-1 text-xs font-medium text-[#1c1915] hover:bg-[#ede6d9] cursor-pointer"
               >
                 <RotateCw className="w-3.5 h-3.5" />
                 <span>Rotate</span>
               </button>
               <button
                 onClick={onExtractSelected}
-                className="h-full px-2.5 flex items-center gap-1 text-xs font-medium text-sky-300 hover:bg-slate-700/90 cursor-pointer"
+                className="h-full px-2.5 flex items-center gap-1 text-xs font-medium text-[#2f5d50] hover:bg-[#ede6d9] cursor-pointer"
               >
                 <FileOutput className="w-3.5 h-3.5" />
                 <span>Extract</span>
               </button>
               <button
                 onClick={() => onDeletePages(selectedPageIds)}
-                className="h-full px-2.5 flex items-center gap-1 text-xs font-medium text-rose-400 hover:bg-rose-600 hover:text-white cursor-pointer"
+                className="h-full px-2.5 flex items-center gap-1 text-xs font-medium text-[#8f3d32] hover:bg-[#8f3d32] hover:text-[#fffaf3] cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>Delete</span>
@@ -280,7 +280,7 @@ export const PageGridView: React.FC<PageGridViewProps> = ({
           {cutAfterIndices.length > 0 && (
             <button
               onClick={onSplitNow}
-              className="h-8 px-2.5 rounded-md bg-amber-600 hover:bg-amber-500 text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+              className="h-8 px-2.5 bg-[#a67c3d] hover:bg-[#85602e] text-[#fffaf3] text-xs font-medium flex items-center gap-1.5 cursor-pointer"
             >
               <Scissors className="w-3.5 h-3.5" />
               <span>Split ({cutAfterIndices.length + 1})</span>
@@ -290,7 +290,7 @@ export const PageGridView: React.FC<PageGridViewProps> = ({
 
         {/* Right: Tile Size + Done */}
         <div className="flex items-center gap-2 shrink-0">
-          <div className="h-8 flex items-center rounded-md bg-slate-800/90 border border-slate-700/70 overflow-hidden divide-x divide-slate-700/70">
+          <div className="h-8 flex items-center bg-[#fffaf3] border border-[#cfc4b3] overflow-hidden divide-x divide-[#cfc4b3]">
             {(["S", "M", "L"] as TileSize[]).map((sz) => (
               <button
                 key={sz}
@@ -298,8 +298,8 @@ export const PageGridView: React.FC<PageGridViewProps> = ({
                 title={`${sz === "S" ? "Small" : sz === "M" ? "Medium" : "Large"} tiles`}
                 className={`h-full px-2.5 text-xs font-medium cursor-pointer transition ${
                   tileSize === sz
-                    ? "bg-sky-600 text-white"
-                    : "text-slate-300 hover:bg-slate-700/90"
+                    ? "bg-[#c4a265] text-[#0c1f33] font-bold"
+                    : "text-[#6b6459] hover:bg-[#ede6d9] hover:text-[#1c1915]"
                 }`}
               >
                 {sz}
@@ -309,29 +309,29 @@ export const PageGridView: React.FC<PageGridViewProps> = ({
 
           <button
             onClick={onClose}
-            className="h-8 px-3 rounded-md bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+            className="h-8 px-3 bg-[#0c1f33] hover:bg-[#16304a] border border-[#c4a265] text-[#fffaf3] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
           >
-            <Check className="w-3.5 h-3.5" />
+            <Check className="w-3.5 h-3.5 text-[#c4a265]" />
             <span>Done</span>
           </button>
         </div>
       </div>
 
       {/* Helper Tip Strip */}
-      <div className="shrink-0 px-4 py-1 bg-slate-900/50 border-b border-slate-800/70 text-[11px] text-slate-400 flex items-center justify-between gap-2">
+      <div className="shrink-0 px-4 py-1 bg-[#fffaf3] border-b border-[#d9d0c2] text-[11px] text-[#6b6459] flex items-center justify-between gap-2">
         <span>
-          Drag tiles between pages to reorder · Shift-click to select a range · Hover tile edges (`+`) to insert a file between pages · Double-click any tile to open that page
+          Drag tiles between pages to reorder &middot; Shift-click to select a range &middot; Hover tile edges (`+`) to insert a file between pages &middot; Double-click any tile to open that page
         </span>
-        <span className="text-slate-500 shrink-0">Press Esc to close</span>
+        <span className="text-[#85602e] shrink-0">Press Esc to close</span>
       </div>
 
       {/* Visual Page Grid Container */}
       <div className="relative flex-1 min-h-0 flex flex-col">
         {scrollEdge === "top" && (
-          <div className="pointer-events-none absolute top-0 inset-x-0 h-10 z-20 bg-gradient-to-b from-sky-500/25 to-transparent" />
+          <div className="pointer-events-none absolute top-0 inset-x-0 h-10 z-20 bg-gradient-to-b from-[#c4a265]/35 to-transparent" />
         )}
         {scrollEdge === "bottom" && (
-          <div className="pointer-events-none absolute bottom-0 inset-x-0 h-10 z-20 bg-gradient-to-t from-sky-500/25 to-transparent" />
+          <div className="pointer-events-none absolute bottom-0 inset-x-0 h-10 z-20 bg-gradient-to-t from-[#c4a265]/35 to-transparent" />
         )}
 
         <div
@@ -404,23 +404,23 @@ export const PageGridView: React.FC<PageGridViewProps> = ({
                   }}
                   onClick={(e) => onSelectPage(index, e)}
                   onDoubleClick={() => onJumpAndClose(index + 1)}
-                  className={`group relative rounded-xl p-2.5 transition cursor-grab active:cursor-grabbing border ${
+                  className={`group relative p-2.5 transition cursor-grab active:cursor-grabbing border shadow-sm ${
                     isBeingDragged
-                      ? "opacity-40 border-dashed border-sky-400 bg-sky-500/10"
+                      ? "opacity-40 border-dashed border-[#a67c3d] bg-[#c4a265]/15"
                       : isSelected
-                        ? "border-sky-500 bg-sky-500/15 ring-2 ring-sky-500/40"
+                        ? "border-2 border-[#c4a265] bg-[#fffaf3] ring-1 ring-[#c4a265]/50"
                         : isActive
-                          ? "border-slate-500 bg-slate-800/80"
-                          : "border-slate-800/80 bg-slate-900/60 hover:border-slate-600 hover:bg-slate-800/60"
+                          ? "border-2 border-[#c4a265] bg-[#fffaf3]"
+                          : "border-[#cfc4b3] bg-[#fffaf3] hover:border-[#a67c3d]"
                   }`}
                 >
                   {/* Visual Vertical Drop Bar: Before / After this Tile */}
                   {dropLeft && (
                     <div className="pointer-events-none absolute -left-3 top-0 bottom-0 z-30 flex flex-col items-center">
-                      <div className="w-2.5 h-2.5 rounded-full bg-sky-400 shadow-[0_0_8px_#38bdf8]" />
-                      <div className="w-[3px] flex-1 bg-sky-400 shadow-[0_0_10px_#38bdf8]" />
-                      <div className="w-2.5 h-2.5 rounded-full bg-sky-400 shadow-[0_0_8px_#38bdf8]" />
-                      <span className="absolute top-1/2 -translate-y-1/2 px-2 py-0.5 rounded-full bg-sky-500 text-slate-950 text-[10px] font-semibold whitespace-nowrap shadow-lg">
+                      <div className="w-2.5 h-2.5 rounded-full bg-[#a67c3d]" />
+                      <div className="w-[3px] flex-1 bg-[#a67c3d]" />
+                      <div className="w-2.5 h-2.5 rounded-full bg-[#a67c3d]" />
+                      <span className="absolute top-1/2 -translate-y-1/2 px-2 py-0.5 rounded-full bg-[#0c1f33] text-[#fffaf3] text-[10px] font-semibold whitespace-nowrap shadow-lg">
                         {formatInterPageGapLabel(index, pages.length, actionWord)}
                       </span>
                     </div>
@@ -428,10 +428,10 @@ export const PageGridView: React.FC<PageGridViewProps> = ({
 
                   {dropRight && (
                     <div className="pointer-events-none absolute -right-3 top-0 bottom-0 z-30 flex flex-col items-center">
-                      <div className="w-2.5 h-2.5 rounded-full bg-sky-400 shadow-[0_0_8px_#38bdf8]" />
-                      <div className="w-[3px] flex-1 bg-sky-400 shadow-[0_0_10px_#38bdf8]" />
-                      <div className="w-2.5 h-2.5 rounded-full bg-sky-400 shadow-[0_0_8px_#38bdf8]" />
-                      <span className="absolute top-1/2 -translate-y-1/2 px-2 py-0.5 rounded-full bg-sky-500 text-slate-950 text-[10px] font-semibold whitespace-nowrap shadow-lg">
+                      <div className="w-2.5 h-2.5 rounded-full bg-[#a67c3d]" />
+                      <div className="w-[3px] flex-1 bg-[#a67c3d]" />
+                      <div className="w-2.5 h-2.5 rounded-full bg-[#a67c3d]" />
+                      <span className="absolute top-1/2 -translate-y-1/2 px-2 py-0.5 rounded-full bg-[#0c1f33] text-[#fffaf3] text-[10px] font-semibold whitespace-nowrap shadow-lg">
                         {formatInterPageGapLabel(index + 1, pages.length, actionWord)}
                       </span>
                     </div>
@@ -444,7 +444,7 @@ export const PageGridView: React.FC<PageGridViewProps> = ({
                       onInsertAt(index);
                     }}
                     title={`Insert file before Page ${index + 1}`}
-                    className="opacity-0 group-hover:opacity-100 absolute -left-2.5 top-1/2 -translate-y-1/2 z-20 w-5 h-5 rounded-full bg-slate-800 hover:bg-sky-500 text-slate-200 hover:text-slate-950 border border-slate-600 flex items-center justify-center shadow transition cursor-pointer"
+                    className="opacity-0 group-hover:opacity-100 absolute -left-2.5 top-1/2 -translate-y-1/2 z-20 w-5 h-5 rounded-full bg-[#0c1f33] hover:bg-[#c4a265] text-[#fffaf3] hover:text-[#0c1f33] border border-[#c4a265] flex items-center justify-center shadow transition cursor-pointer"
                   >
                     <Plus className="w-3 h-3" />
                   </button>
@@ -454,7 +454,7 @@ export const PageGridView: React.FC<PageGridViewProps> = ({
                       onInsertAt(index + 1);
                     }}
                     title={`Insert file after Page ${index + 1}`}
-                    className="opacity-0 group-hover:opacity-100 absolute -right-2.5 top-1/2 -translate-y-1/2 z-20 w-5 h-5 rounded-full bg-slate-800 hover:bg-sky-500 text-slate-200 hover:text-slate-950 border border-slate-600 flex items-center justify-center shadow transition cursor-pointer"
+                    className="opacity-0 group-hover:opacity-100 absolute -right-2.5 top-1/2 -translate-y-1/2 z-20 w-5 h-5 rounded-full bg-[#0c1f33] hover:bg-[#c4a265] text-[#fffaf3] hover:text-[#0c1f33] border border-[#c4a265] flex items-center justify-center shadow transition cursor-pointer"
                   >
                     <Plus className="w-3 h-3" />
                   </button>
@@ -462,26 +462,26 @@ export const PageGridView: React.FC<PageGridViewProps> = ({
                   {/* Top-Right Hover Quick Actions */}
                   <div
                     onClick={(e) => e.stopPropagation()}
-                    className="opacity-0 group-hover:opacity-100 transition-opacity absolute top-3.5 right-3.5 z-10 flex items-center gap-1 bg-slate-950/90 backdrop-blur border border-slate-700 rounded-lg p-1 shadow-lg"
+                    className="opacity-0 group-hover:opacity-100 transition-opacity absolute top-3.5 right-3.5 z-10 flex items-center gap-1 bg-[#0c1f33]/95 border border-[#c4a265]/50 p-1 shadow-lg"
                   >
                     <button
                       onClick={() => onReplacePage(index)}
                       title="Replace Page"
-                      className="p-1 rounded hover:bg-sky-600 text-slate-200 hover:text-white cursor-pointer"
+                      className="p-1 hover:bg-[#c4a265] text-[#fffaf3] hover:text-[#0c1f33] cursor-pointer"
                     >
                       <RefreshCw className="w-3 h-3" />
                     </button>
                     <button
                       onClick={() => onRotatePages(new Set([page.id]))}
                       title="Rotate 90°"
-                      className="p-1 rounded hover:bg-slate-700 text-slate-200 cursor-pointer"
+                      className="p-1 hover:bg-[#1e3f60] text-[#fffaf3] cursor-pointer"
                     >
                       <RotateCw className="w-3 h-3" />
                     </button>
                     <button
                       onClick={() => onDeletePages(new Set([page.id]))}
                       title="Delete Page"
-                      className="p-1 rounded hover:bg-rose-600 text-slate-200 hover:text-white cursor-pointer"
+                      className="p-1 hover:bg-[#8f3d32] text-[#fffaf3] cursor-pointer"
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>
@@ -494,11 +494,11 @@ export const PageGridView: React.FC<PageGridViewProps> = ({
                   />
 
                   <div className="mt-2 flex items-center justify-between px-0.5">
-                    <span className="text-xs font-medium text-slate-200">
+                    <span className="text-xs font-semibold text-[#1c1915]">
                       Page {index + 1}
                     </span>
                     {isActive && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-700 text-slate-300">
+                      <span className="text-[10px] px-1.5 py-0.5 bg-[#ede6d9] border border-[#cfc4b3] text-[#85602e] font-semibold">
                         Current
                       </span>
                     )}

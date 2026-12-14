@@ -35,7 +35,7 @@ export const TabBar: React.FC<TabBarProps> = ({
 
   return (
     <div
-      className="h-9 shrink-0 bg-slate-950 border-b border-slate-800 px-2 flex items-center gap-1.5 select-none"
+      className="h-[38px] shrink-0 chrome-tab-bar border-b px-2.5 pt-1.5 flex items-end gap-1.5 select-none"
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes("Files")) {
           e.preventDefault();
@@ -48,7 +48,7 @@ export const TabBar: React.FC<TabBarProps> = ({
         }
       }}
     >
-      <div className="flex-1 flex items-center gap-1 overflow-x-auto min-w-0 py-0.5">
+      <div className="flex-1 flex items-end gap-0.5 overflow-x-auto no-scrollbar min-w-0">
         {tabs.map((tab, idx) => {
           const isActive = tab.id === activeTabId;
           const isDragTarget = dragOverId === tab.id && draggingId !== tab.id;
@@ -95,26 +95,26 @@ export const TabBar: React.FC<TabBarProps> = ({
               title={`${tab.documentPath || tab.documentName} (${tab.pages.length} page${
                 tab.pages.length === 1 ? "" : "s"
               })${idx < 9 ? ` · ⌘${idx + 1}` : ""} · Drag onto page or thumbnails to combine`}
-              className={`group flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs max-w-60 shrink-0 cursor-pointer border transition ${
+              className={`chrome-doc-tab group flex items-center gap-1.5 pl-3 pr-2 text-xs max-w-60 shrink-0 cursor-pointer ${
                 isDragTarget
-                  ? "border-sky-400 bg-sky-500/20 text-white"
+                  ? "border-[#a67c3d] bg-[#c4a265]/25 text-[#0c1f33] h-[31px]"
                   : isActive
-                    ? "bg-slate-800 text-slate-100 border-slate-700 border-t-2 border-t-sky-400 shadow-xs"
-                    : "bg-slate-900/70 text-slate-400 border-transparent hover:bg-slate-800/70 hover:text-slate-200"
+                    ? "is-active h-[32px] font-semibold"
+                    : "h-[31px] font-medium"
               }`}
             >
               <FileText
                 className={`w-3.5 h-3.5 shrink-0 ${
-                  isActive ? "text-sky-400" : "text-slate-500"
+                  isActive ? "text-[#a67c3d]" : "text-[#6b6459]"
                 }`}
               />
-              <span className="truncate font-medium">{tab.documentName}</span>
-              <span className="text-[10px] text-slate-500 shrink-0">
+              <span className="truncate">{tab.documentName}</span>
+              <span className="text-[10px] text-[#6b6459] shrink-0">
                 {tab.pages.length}p
               </span>
               {tab.isDirty && (
                 <span
-                  className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0"
+                  className="w-1.5 h-1.5 rounded-full bg-[#c4a265] shrink-0"
                   title="Unsaved changes"
                 />
               )}
@@ -128,7 +128,7 @@ export const TabBar: React.FC<TabBarProps> = ({
                     type="button"
                     onClick={() => onCombineTab(tab.id)}
                     title={`Insert or combine pages from "${tab.documentName}" into current document`}
-                    className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-indigo-600 text-slate-400 hover:text-white transition cursor-pointer"
+                    className="opacity-0 group-hover:opacity-100 p-0.5 rounded-full hover:bg-[#0c1f33] text-[#6b6459] hover:text-[#fffaf3] transition cursor-pointer"
                   >
                     <Layers className="w-3 h-3" />
                   </button>
@@ -137,7 +137,7 @@ export const TabBar: React.FC<TabBarProps> = ({
                   type="button"
                   onClick={() => onPopOutTab(tab.id)}
                   title="Pop tab out to new window"
-                  className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-slate-700 text-slate-400 hover:text-sky-300 transition cursor-pointer"
+                  className="opacity-0 group-hover:opacity-100 p-0.5 rounded-full hover:bg-[#dfd6c7] text-[#6b6459] hover:text-[#0c1f33] transition cursor-pointer"
                 >
                   <ExternalLink className="w-3 h-3" />
                 </button>
@@ -145,7 +145,7 @@ export const TabBar: React.FC<TabBarProps> = ({
                   type="button"
                   onClick={() => onCloseTab(tab.id)}
                   title="Close tab (⌘W)"
-                  className="p-0.5 rounded hover:bg-rose-600/80 text-slate-400 hover:text-white transition cursor-pointer"
+                  className="p-0.5 rounded-full hover:bg-[#8f3d32]/15 text-[#6b6459] hover:text-[#8f3d32] transition cursor-pointer"
                 >
                   <X className="w-3 h-3" />
                 </button>
@@ -153,28 +153,30 @@ export const TabBar: React.FC<TabBarProps> = ({
             </div>
           );
         })}
-      </div>
 
-      {tabs.length > 1 && (
-        <span className="hidden xl:inline text-[11px] text-slate-500 shrink-0 px-1">
-          Drag a tab onto the page or thumbnails to combine
-        </span>
-      )}
-
-      <div className="flex items-center gap-1 shrink-0 pl-1 border-l border-slate-800">
         <button
           type="button"
           onClick={onOpenNewTab}
           title="Open PDF in New Tab (⌘O)"
-          className="p-1.5 rounded-md hover:bg-slate-800 text-slate-300 hover:text-white transition cursor-pointer"
+          aria-label="Open PDF in New Tab"
+          className="w-6 h-6 mb-1 ml-1 shrink-0 rounded-full hover:bg-[#ebe4d6] text-[#6b6459] hover:text-[#1c1915] flex items-center justify-center transition cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
         </button>
+      </div>
+
+      {tabs.length > 1 && (
+        <span className="hidden xl:inline self-center text-[11px] text-[#85602e] shrink-0 px-1">
+          Drag a tab onto page or thumbnails to combine
+        </span>
+      )}
+
+      <div className="flex items-center self-center shrink-0 pl-1.5 border-l border-[#cfc4b3]">
         <button
           type="button"
           onClick={onOpenNewWindow}
           title="Open New Window (⌘N)"
-          className="p-1.5 rounded-md hover:bg-slate-800 text-slate-300 hover:text-sky-300 transition cursor-pointer"
+          className="p-1.5 border border-transparent hover:border-[#cfc4b3] hover:bg-[#fffaf3] text-[#6b6459] hover:text-[#0c1f33] transition cursor-pointer"
         >
           <AppWindow className="w-3.5 h-3.5" />
         </button>
