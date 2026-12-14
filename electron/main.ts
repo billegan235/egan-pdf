@@ -555,6 +555,11 @@ function createWindow(initialFile?: OpenFileResult): BrowserWindow {
     win.loadFile(path.join(__dirname, "..", "dist", "index.html"));
   }
 
+  // Keep Chromium visual page zoom locked at 1x so trackpad pinch scales PDF pages crisply instead of the chrome
+  win.webContents.on("did-finish-load", () => {
+    void win.webContents.setVisualZoomLevelLimits(1, 1);
+  });
+
   // Native right-click Cut / Copy / Paste menu for all inputs & text selections
   win.webContents.on("context-menu", (_event, params) => {
     const items: Electron.MenuItemConstructorOptions[] = [];

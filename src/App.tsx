@@ -32,6 +32,7 @@ import { ThumbnailRail } from "./components/ThumbnailRail";
 import { TopBar } from "./components/TopBar";
 import { CompressModal } from "./components/CompressModal";
 import { LiveAudioEngine } from "./lib/liveAudioEngine";
+import { clampZoomScale, computeStepZoomScale } from "./lib/zoomMath";
 import {
   cloneTabPagesForInsert,
   closeTabAt,
@@ -177,6 +178,9 @@ export function App() {
   const liveStatusRef = useRef(liveStatus);
   liveStatusRef.current = liveStatus;
   const liveTogglingRef = useRef(false);
+  const [effectiveFitScale, setEffectiveFitScale] = useState(1);
+  const effectiveFitScaleRef = useRef(1);
+  effectiveFitScaleRef.current = effectiveFitScale;
 
   // Toast feedback
   const [toast, setToast] = useState<{ text: string; isError?: boolean } | null>(null);
@@ -209,6 +213,45 @@ export function App() {
       updateTabById(targetId, updater);
     },
     [updateTabById]
+  );
+
+  const handleFitWidth = useCallback(() => {
+    updateActiveTab((tab) => ({ ...tab, zoomMode: "fit-width", customZoomScale: 1 }));
+  }, [updateActiveTab]);
+
+  const handleZoomIn = useCallback(() => {
+    updateActiveTab((tab) => {
+      const baseScale =
+        tab.zoomMode === "custom" ? tab.customZoomScale : effectiveFitScaleRef.current;
+      return {
+        ...tab,
+        zoomMode: "custom",
+        customZoomScale: computeStepZoomScale(baseScale, "in"),
+      };
+    });
+  }, [updateActiveTab]);
+
+  const handleZoomOut = useCallback(() => {
+    updateActiveTab((tab) => {
+      const baseScale =
+        tab.zoomMode === "custom" ? tab.customZoomScale : effectiveFitScaleRef.current;
+      return {
+        ...tab,
+        zoomMode: "custom",
+        customZoomScale: computeStepZoomScale(baseScale, "out"),
+      };
+    });
+  }, [updateActiveTab]);
+
+  const handleSetCustomZoom = useCallback(
+    (nextScale: number) => {
+      updateActiveTab((tab) => ({
+        ...tab,
+        zoomMode: "custom",
+        customZoomScale: clampZoomScale(nextScale),
+      }));
+    },
+    [updateActiveTab]
   );
 
   useEffect(() => {
@@ -1505,21 +1548,13 @@ export function App() {
           handleRedo();
           break;
         case "fit-width":
-          updateActiveTab((tab) => ({ ...tab, zoomMode: "fit-width", customZoomScale: 1 }));
+          handleFitWidth();
           break;
         case "zoom-in":
-          updateActiveTab((tab) => ({
-            ...tab,
-            zoomMode: "custom",
-            customZoomScale: Math.min(3, Number((tab.customZoomScale + 0.15).toFixed(2))),
-          }));
+          handleZoomIn();
           break;
         case "zoom-out":
-          updateActiveTab((tab) => ({
-            ...tab,
-            zoomMode: "custom",
-            customZoomScale: Math.max(0.4, Number((tab.customZoomScale - 0.15).toFixed(2))),
-          }));
+          handleZoomOut();
           break;
         case "toggle-thumbnails":
           updateActiveTab((tab) => ({ ...tab, showThumbnails: !tab.showThumbnails }));
@@ -1939,7 +1974,7 @@ export function App() {
         currentPage={currentPage}
         totalPages={pages.length}
         zoomMode={zoomMode}
-        zoomPercent={customZoomScale * 100}
+        zoomPercent={zoomMode === "fit-width" ? effectiveFitScale * 100 : customZoomScale * 100}
         canUndo={undoStack.length > 0}
         undoCount={undoStack.length}
         canRedo={redoStack.length > 0}
@@ -1957,23 +1992,9 @@ export function App() {
         onSave={handleSave}
         onSaveAs={handleSaveAs}
         onJumpToPage={(n) => setScrollToPageSignal({ pageNumber: n, seq: Date.now() })}
-        onFitWidth={() => {
-          updateActiveTab((tab) => ({ ...tab, zoomMode: "fit-width", customZoomScale: 1 }));
-        }}
-        onZoomIn={() => {
-          updateActiveTab((tab) => ({
-            ...tab,
-            zoomMode: "custom",
-            customZoomScale: Math.min(3, Number((tab.customZoomScale + 0.15).toFixed(2))),
-          }));
-        }}
-        onZoomOut={() => {
-          updateActiveTab((tab) => ({
-            ...tab,
-            zoomMode: "custom",
-            customZoomScale: Math.max(0.4, Number((tab.customZoomScale - 0.15).toFixed(2))),
-          }));
-        }}
+        onFitWidth={handleFitWidth}
+        onZoomIn={handleZoomIn}
+        onZoomOut={handleZoomOut}
         onUndo={handleUndo}
         onRedo={handleRedo}
         onToggleThumbnails={() => {
@@ -2292,6 +2313,11 @@ export function App() {
               onDroppedFiles={handleDroppedFiles}
               onDroppedTab={handleDroppedTabOnCanvas}
               scrollToPageSignal={scrollToPageSignal}
+              onZoomChange={handleSetCustomZoom}
+              onZoomIn={handleZoomIn}
+              onZoomOut={handleZoomOut}
+              onFitWidth={handleFitWidth}
+              onEffectiveFitScaleChange={setEffectiveFitScale}
             />
           </>
         )}

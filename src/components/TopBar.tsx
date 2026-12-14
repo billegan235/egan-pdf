@@ -398,11 +398,12 @@ export const TopBar: React.FC<TopBarProps> = ({
               </span>
             </form>
 
-            <div className="h-8 flex items-center bg-[#16304a] border border-[#c4a265]/35 overflow-hidden divide-x divide-[#c4a265]/25 shrink-0">
+            <div className="h-8 flex items-center bg-[#16304a] border border-[#c4a265]/45 overflow-hidden divide-x divide-[#c4a265]/30 shrink-0">
               <button
                 onClick={onZoomOut}
-                title="Zoom Out (⌘-)"
-                className="h-full px-1.5 flex items-center justify-center hover:bg-[#1e3f60] text-[#cfc4b3] hover:text-[#fffaf3] shrink-0 transition cursor-pointer"
+                title="Zoom Out (⌘− or Pinch In)"
+                aria-label="Zoom Out"
+                className="h-full px-2 flex items-center justify-center hover:bg-[#1e3f60] text-[#c4a265] hover:text-[#fffaf3] shrink-0 transition cursor-pointer"
               >
                 <ZoomOut className="w-3.5 h-3.5 shrink-0" />
               </button>
@@ -415,12 +416,13 @@ export const TopBar: React.FC<TopBarProps> = ({
                     : "text-[#fffaf3] hover:bg-[#1e3f60]"
                 }`}
               >
-                {zoomMode === "fit-width" ? "Fit" : `${Math.round(zoomPercent)}%`}
+                {zoomMode === "fit-width" ? `Fit · ${Math.round(zoomPercent)}%` : `${Math.round(zoomPercent)}%`}
               </button>
               <button
                 onClick={onZoomIn}
-                title="Zoom In (⌘+)"
-                className="h-full px-1.5 flex items-center justify-center hover:bg-[#1e3f60] text-[#cfc4b3] hover:text-[#fffaf3] shrink-0 transition cursor-pointer"
+                title="Zoom In (⌘+ or Pinch Out)"
+                aria-label="Zoom In"
+                className="h-full px-2 flex items-center justify-center hover:bg-[#1e3f60] text-[#c4a265] hover:text-[#fffaf3] shrink-0 transition cursor-pointer"
               >
                 <ZoomIn className="w-3.5 h-3.5 shrink-0" />
               </button>

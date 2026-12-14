@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Building2,
   Calendar,
@@ -17,12 +17,20 @@ import {
   Trash2,
   Type,
   Undo2,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import type { RecentFileEntry, SavedStamp } from "../../electron/types";
 import { EGAN_TAB_DRAG_MIME } from "../lib/tabManager";
 import type { ActiveTool, PageAnnotation, PageRef, SourceAsset } from "../types/pdf";
 import { getEffectivePageSize, nextId } from "../lib/pdfEngine";
 import { renderBasePageToCanvas } from "../lib/pdfRender";
+import {
+  clampZoomScale,
+  computeAnchoredScroll,
+  computePinchZoomScale,
+  computeWheelZoomScale,
+} from "../lib/zoomMath";
 import { RecentFilesList } from "./RecentFilesList";
 
 const HIGHLIGHT_SWATCHES = [
@@ -193,7 +201,23 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
     return () => obs.disconnect();
   }, []);
 
-  const renderKey = `${page.sourceId}-${page.sourcePageIndex}-${page.baseRotation}-${page.rotationDelta}-${page.enhancedImageBytes?.byteLength ?? 0}-${Math.round(displayWidthPx)}`;
+  const [settledWidthPx, setSettledWidthPx] = useState(() => Math.round(displayWidthPx));
+  const lastContentSigRef = useRef("");
+  const contentSig = `${page.id}-${page.sourceId}-${page.sourcePageIndex}-${page.baseRotation}-${page.rotationDelta}-${page.enhancedImageBytes?.byteLength ?? 0}`;
+
+  useEffect(() => {
+    const target = Math.round(displayWidthPx);
+    if (lastContentSigRef.current !== contentSig) {
+      lastContentSigRef.current = contentSig;
+      setSettledWidthPx(target);
+      return;
+    }
+    if (target === settledWidthPx) return;
+    const t = window.setTimeout(() => setSettledWidthPx(target), 110);
+    return () => window.clearTimeout(t);
+  }, [contentSig, displayWidthPx, settledWidthPx]);
+
+  const renderKey = `${contentSig}-${settledWidthPx}`;
 
   useEffect(() => {
     if (!isVisible) return;
@@ -206,7 +230,7 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
     setRenderError(null);
     (async () => {
       try {
-        await renderBasePageToCanvas(sources, page, canvas, Math.round(displayWidthPx * dpr), {
+        await renderBasePageToCanvas(sources, page, canvas, Math.round(settledWidthPx * dpr), {
           isCancelled: () => cancelled,
           onCancelReady: (fn) => {
             cancelTask = fn;
@@ -226,7 +250,7 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
       cancelled = true;
       cancelTask?.();
     };
-  }, [isVisible, renderKey, sources, page, displayWidthPx]);
+  }, [isVisible, renderKey, sources, page, settledWidthPx]);
 
   const toNorm = (clientX: number, clientY: number) => {
     const rect = wrapperRef.current!.getBoundingClientRect();
@@ -952,6 +976,11 @@ interface ContinuousViewerProps {
   onDroppedFiles: (files: FileList) => void;
   onDroppedTab?: (tabId: string) => void;
   scrollToPageSignal: { pageNumber: number; seq: number } | null;
+  onZoomChange?: (nextScale: number) => void;
+  onZoomIn?: () => void;
+  onZoomOut?: () => void;
+  onFitWidth?: () => void;
+  onEffectiveFitScaleChange?: (fitScale: number) => void;
 }
 
 export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
@@ -981,6 +1010,11 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
   onDroppedFiles,
   onDroppedTab,
   scrollToPageSignal,
+  onZoomChange,
+  onZoomIn,
+  onZoomOut,
+  onFitWidth,
+  onEffectiveFitScaleChange,
 }) => {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const pageElMapRef = useRef<Map<number, HTMLDivElement>>(new Map());
@@ -991,6 +1025,121 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
   const [shapeColor, setShapeColor] = useState("#dc2626");
   const [shapeFilled, setShapeFilled] = useState(false);
   const [shapeStrokeWidth, setShapeStrokeWidth] = useState(2.5);
+
+  const firstPage = pages[0];
+  const fitWidthPx = Math.max(360, Math.min(1180, containerWidth - 64));
+  const fitScale = firstPage
+    ? clampZoomScale(fitWidthPx / Math.max(1, getEffectivePageSize(firstPage).widthPt * 1.333))
+    : 1;
+  const effectiveScale = zoomMode === "fit-width" ? fitScale : clampZoomScale(customZoomScale);
+
+  const effectiveScaleRef = useRef(effectiveScale);
+  effectiveScaleRef.current = effectiveScale;
+  const onZoomChangeRef = useRef(onZoomChange);
+  onZoomChangeRef.current = onZoomChange;
+  const pendingAnchorRef = useRef<{
+    focalX: number;
+    focalY: number;
+    oldScale: number;
+    newScale: number;
+  } | null>(null);
+  const touchPinchRef = useRef<{ startDist: number; startScale: number } | null>(null);
+
+  useEffect(() => {
+    onEffectiveFitScaleChange?.(fitScale);
+  }, [fitScale, onEffectiveFitScaleChange]);
+
+  useLayoutEffect(() => {
+    const pending = pendingAnchorRef.current;
+    const container = scrollContainerRef.current;
+    if (!pending || !container) return;
+    pendingAnchorRef.current = null;
+    const anchored = computeAnchoredScroll({
+      scrollLeft: container.scrollLeft,
+      scrollTop: container.scrollTop,
+      focalX: pending.focalX,
+      focalY: pending.focalY,
+      oldScale: pending.oldScale,
+      newScale: pending.newScale,
+    });
+    container.scrollLeft = anchored.scrollLeft;
+    container.scrollTop = anchored.scrollTop;
+  }, [effectiveScale]);
+
+  // Trackpad pinch-to-zoom (Ctrl+Wheel on macOS/Windows trackpads & Ctrl/Cmd+Mouse Wheel) + Touchscreen pinch
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container || pages.length === 0) return;
+
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      if (!onZoomChangeRef.current) return;
+      e.preventDefault();
+      const oldScale = effectiveScaleRef.current;
+      const nextScale = computeWheelZoomScale(oldScale, e.deltaY);
+      if (nextScale === oldScale) return;
+      const rect = container.getBoundingClientRect();
+      pendingAnchorRef.current = {
+        focalX: e.clientX - rect.left,
+        focalY: e.clientY - rect.top,
+        oldScale,
+        newScale: nextScale,
+      };
+      onZoomChangeRef.current(nextScale);
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        const dx = e.touches[1].clientX - e.touches[0].clientX;
+        const dy = e.touches[1].clientY - e.touches[0].clientY;
+        touchPinchRef.current = {
+          startDist: Math.hypot(dx, dy),
+          startScale: effectiveScaleRef.current,
+        };
+      } else {
+        touchPinchRef.current = null;
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      const pinch = touchPinchRef.current;
+      if (!pinch || e.touches.length !== 2 || !onZoomChangeRef.current) return;
+      e.preventDefault();
+      const dx = e.touches[1].clientX - e.touches[0].clientX;
+      const dy = e.touches[1].clientY - e.touches[0].clientY;
+      const dist = Math.hypot(dx, dy);
+      const oldScale = effectiveScaleRef.current;
+      const nextScale = computePinchZoomScale(pinch.startScale, pinch.startDist, dist);
+      if (nextScale === oldScale) return;
+      const rect = container.getBoundingClientRect();
+      const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left;
+      const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top;
+      pendingAnchorRef.current = {
+        focalX: midX,
+        focalY: midY,
+        oldScale,
+        newScale: nextScale,
+      };
+      onZoomChangeRef.current(nextScale);
+    };
+
+    const onTouchEnd = () => {
+      touchPinchRef.current = null;
+    };
+
+    container.addEventListener("wheel", onWheel, { passive: false });
+    container.addEventListener("touchstart", onTouchStart, { passive: true });
+    container.addEventListener("touchmove", onTouchMove, { passive: false });
+    container.addEventListener("touchend", onTouchEnd, { passive: true });
+    container.addEventListener("touchcancel", onTouchEnd, { passive: true });
+    return () => {
+      container.removeEventListener("wheel", onWheel);
+      container.removeEventListener("touchstart", onTouchStart);
+      container.removeEventListener("touchmove", onTouchMove);
+      container.removeEventListener("touchend", onTouchEnd);
+      container.removeEventListener("touchcancel", onTouchEnd);
+    };
+  }, [pages.length]);
 
   const selectedAnnInfo = React.useMemo(() => {
     if (!selectedAnnId) return null;
@@ -1532,6 +1681,40 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
           ))
         )}
       </div>
+
+      {/* Floating Magnifying-Glass Zoom Controls */}
+      {pages.length > 0 && onZoomIn && onZoomOut && onFitWidth && (
+        <div className="absolute bottom-4 right-5 z-20 h-9 flex items-center bg-[#0c1f33] border-2 border-[#c4a265] shadow-xl text-[#fffaf3] divide-x divide-[#c4a265]/35 select-none">
+          <button
+            type="button"
+            onClick={onZoomOut}
+            title="Zoom Out (⌘− or Pinch)"
+            aria-label="Zoom Out"
+            className="h-full px-2.5 flex items-center justify-center hover:bg-[#16304a] text-[#c4a265] hover:text-[#fffaf3] cursor-pointer transition"
+          >
+            <ZoomOut className="w-4 h-4 shrink-0" />
+          </button>
+          <button
+            type="button"
+            onClick={onFitWidth}
+            title="Reset to Fit Width (⌘9)"
+            className="h-full px-2.5 text-xs font-semibold tracking-wide hover:bg-[#16304a] text-[#fffaf3] whitespace-nowrap cursor-pointer transition"
+          >
+            {zoomMode === "fit-width"
+              ? `Fit · ${Math.round(effectiveScale * 100)}%`
+              : `${Math.round(effectiveScale * 100)}%`}
+          </button>
+          <button
+            type="button"
+            onClick={onZoomIn}
+            title="Zoom In (⌘+ or Pinch)"
+            aria-label="Zoom In"
+            className="h-full px-2.5 flex items-center justify-center hover:bg-[#16304a] text-[#c4a265] hover:text-[#fffaf3] cursor-pointer transition"
+          >
+            <ZoomIn className="w-4 h-4 shrink-0" />
+          </button>
+        </div>
+      )}
 
       {/* Drag-over Visual Overlay */}
       {dragKind && (
