@@ -54,6 +54,15 @@ function sanitizeSettings(raw: Partial<AiSettings> | null | undefined): AiSettin
   };
 }
 
+export function hasStoredGeminiApiKey(): boolean {
+  try {
+    const filePath = getCredsFilePath();
+    return fs.existsSync(filePath) && fs.statSync(filePath).size > 0;
+  } catch {
+    return false;
+  }
+}
+
 export function loadStoredGeminiApiKey(): string | null {
   try {
     const filePath = getCredsFilePath();
@@ -125,7 +134,7 @@ export function saveAiSettings(settings: AiSettings): AiSettings {
 
 export function getAiStatus(): AiStatus {
   return {
-    configured: Boolean(loadStoredGeminiApiKey()),
+    configured: hasStoredGeminiApiKey(),
     settings: loadAiSettings(),
     model: GEMINI_STANDARD_MODEL,
     liveModel: GEMINI_LIVE_MODEL,

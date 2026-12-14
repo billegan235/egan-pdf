@@ -12,7 +12,7 @@
     "build": "npm run build:renderer && npm run build:electron",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
     "test": "vitest run",
-    "pack:mac": "npm run build && npx electron-builder --mac --dir",
+    "pack:mac": "npm run build && node scripts/pack-mac.mjs",
     "dist:mac": "npm run build && npx electron-builder --mac dmg --publish never",
     "dist:win": "npm run build && npx electron-builder --win nsis --publish never",
     "publish:mac": "npm run build && npx electron-builder --mac --publish always",

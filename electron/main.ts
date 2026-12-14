@@ -14,6 +14,7 @@ import { classifyFileExtension, SUPPORTED_EXTENSIONS } from "./converterLogic";
 import { EncompassApiClient } from "./encompassClient";
 import {
   clearStoredEncompassCredentials,
+  loadEncompassPublicMeta,
   loadStoredEncompassCredentials,
   saveStoredEncompassCredentials,
 } from "./encompassStore";
@@ -629,11 +630,6 @@ if (!gotLock) {
   });
 
   app.whenReady().then(() => {
-    const storedCreds = loadStoredEncompassCredentials();
-    if (storedCreds) {
-      encompassClient.setCredentials(storedCreds);
-    }
-
     for (const filePath of extractSupportedPathsFromArgv(process.argv)) {
       startupPendingPaths.push(filePath);
     }
@@ -908,15 +904,28 @@ function registerIpcHandlers(): void {
     return true;
   });
 
-  // Encompass IPC handlers
+  // Encompass IPC handlers (decrypt Keychain/safeStorage lazily on first real use)
+  const ensureEncompassCredentialsLoaded = (): EncompassCredentials | null => {
+    const current = encompassClient.getCredentials();
+    if (current) return current;
+    const stored = loadStoredEncompassCredentials();
+    if (stored) {
+      encompassClient.setCredentials(stored);
+    }
+    return stored;
+  };
+
   ipcMain.handle("encompass:get-status", async () => {
     const creds = encompassClient.getCredentials();
-    return {
-      configured: Boolean(creds?.clientId && creds?.clientSecret && creds?.instanceId),
-      instanceId: creds?.instanceId,
-      username: creds?.username,
-      hasPassword: Boolean(creds?.password),
-    };
+    if (creds) {
+      return {
+        configured: Boolean(creds.clientId && creds.clientSecret && creds.instanceId),
+        instanceId: creds.instanceId,
+        username: creds.username,
+        hasPassword: Boolean(creds.password),
+      };
+    }
+    return loadEncompassPublicMeta();
   });
 
   ipcMain.handle("encompass:save-credentials", async (_event, creds: EncompassCredentials) => {
@@ -931,22 +940,33 @@ function registerIpcHandlers(): void {
     return clearStoredEncompassCredentials();
   });
 
-  ipcMain.handle("encompass:test", async () => encompassClient.testConnection());
-  ipcMain.handle("encompass:list-folders", async () => encompassClient.listFolders());
-  ipcMain.handle("encompass:search-pipeline", async (_event, params) =>
-    encompassClient.searchPipeline(params ?? {})
-  );
-  ipcMain.handle("encompass:list-efolder", async (_event, loanGuid: string) =>
-    encompassClient.listEfolder(loanGuid)
-  );
+  ipcMain.handle("encompass:test", async () => {
+    ensureEncompassCredentialsLoaded();
+    return encompassClient.testConnection();
+  });
+  ipcMain.handle("encompass:list-folders", async () => {
+    ensureEncompassCredentialsLoaded();
+    return encompassClient.listFolders();
+  });
+  ipcMain.handle("encompass:search-pipeline", async (_event, params) => {
+    ensureEncompassCredentialsLoaded();
+    return encompassClient.searchPipeline(params ?? {});
+  });
+  ipcMain.handle("encompass:list-efolder", async (_event, loanGuid: string) => {
+    ensureEncompassCredentialsLoaded();
+    return encompassClient.listEfolder(loanGuid);
+  });
   ipcMain.handle(
     "encompass:download-attachment",
-    async (_event, args: { loanGuid: string; attachmentId: string }) =>
-      encompassClient.downloadAttachment(args.loanGuid, args.attachmentId)
+    async (_event, args: { loanGuid: string; attachmentId: string }) => {
+      ensureEncompassCredentialsLoaded();
+      return encompassClient.downloadAttachment(args.loanGuid, args.attachmentId);
+    }
   );
-  ipcMain.handle("encompass:upload-attachment", async (_event, payload: EncompassUploadPayload) =>
-    encompassClient.uploadAttachment(payload)
-  );
+  ipcMain.handle("encompass:upload-attachment", async (_event, payload: EncompassUploadPayload) => {
+    ensureEncompassCredentialsLoaded();
+    return encompassClient.uploadAttachment(payload);
+  });
 
   // Auto-updater IPC handlers
   ipcMain.handle("updater:get-status", async () => getUpdateStatus());
