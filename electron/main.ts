@@ -605,12 +605,40 @@ function createWindow(initialFile?: OpenFileResult): BrowserWindow {
   return win;
 }
 
+function focusOrCreateWindow(): void {
+  const target = getTargetWindowEntry();
+  if (target && !target.win.isDestroyed()) {
+    if (target.win.isMinimized()) target.win.restore();
+    target.win.focus();
+    return;
+  }
+  if (app.isReady()) {
+    createWindow();
+  }
+}
+
+try {
+  if (process.defaultApp && process.argv.length >= 2) {
+    app.setAsDefaultProtocolClient("eganpdf", process.execPath, [path.resolve(process.argv[1])]);
+  } else {
+    app.setAsDefaultProtocolClient("eganpdf");
+  }
+} catch {
+  // Ignore protocol registration errors in restricted environments
+}
+
 // Capture macOS double-click file launches even before ready
 app.on("open-file", (event, filePath) => {
   event.preventDefault();
   if (classifyFileExtension(filePath) !== "unsupported") {
     void dispatchExternalFile(filePath);
   }
+});
+
+// Capture eganpdf:// links (e.g. launched from The Hub)
+app.on("open-url", (event) => {
+  event.preventDefault();
+  focusOrCreateWindow();
 });
 
 const gotLock = app.requestSingleInstanceLock();
@@ -622,11 +650,7 @@ if (!gotLock) {
     for (const filePath of files) {
       void dispatchExternalFile(filePath);
     }
-    const target = getTargetWindowEntry();
-    if (target && !target.win.isDestroyed()) {
-      if (target.win.isMinimized()) target.win.restore();
-      target.win.focus();
-    }
+    focusOrCreateWindow();
   });
 
   app.whenReady().then(() => {

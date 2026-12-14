@@ -17,6 +17,10 @@ fileAssociations:
     description: Portable Document Format
     role: Editor
     mimeType: application/pdf
+protocols:
+  - name: Egan PDF
+    schemes:
+      - eganpdf
 mac:
   target:
     - dmg

@@ -3,6 +3,7 @@ import type {
   AiAuditFinding,
   AiAuditIssueType,
   AiAuditResult,
+  AiCommandMessage,
   AiDocumentContext,
 } from "./types";
 
@@ -366,6 +367,7 @@ export function buildCommandSystemInstruction(ctx: AiDocumentContext): string {
     "Local file search is read-only inside user-approved folders.",
     "Whenever an action modifies page order, rotation, or deletes pages, mention briefly that Command+Z (Ctrl+Z) undoes it.",
     "Speak in plain, concise English for a busy mortgage loan officer — no technical jargon.",
+    "Write clean plain text without Markdown asterisks (**).",
     `Current workspace state: ${formatContextBlock(ctx)}`,
   ].join("\n");
 }
@@ -417,6 +419,24 @@ export function shouldAttachDocumentBytes(prompt: string, docContext: AiDocument
   return true;
 }
 
+export function buildInteractionsHistoryInput(
+  history: AiCommandMessage[],
+  currentUserContent: Array<Record<string, unknown>>,
+  maxHistoryTurns = 8
+): Array<Record<string, unknown>> {
+  const recentTurns = history
+    .slice(-maxHistoryTurns)
+    .filter((msg) => typeof msg?.text === "string" && msg.text.trim().length > 0)
+    .map((msg) => ({
+      type: msg.role === "assistant" ? "model_output" : "user_input",
+      content: [{ type: "text", text: msg.text }],
+    }));
+
+  return recentTurns.length > 0
+    ? [...recentTurns, { type: "user_input", content: currentUserContent }]
+    : currentUserContent;
+}
+
 export function extractInteractionResult(interaction: unknown): {
   replyText: string;
   actions: AiActionCall[];
@@ -441,6 +461,18 @@ export function extractInteractionResult(interaction: unknown): {
     const stepType = typeof item.type === "string" ? item.type : "";
     if (stepType === "text" && typeof item.text === "string" && item.text.trim()) {
       textParts.push(item.text.trim());
+    } else if (stepType === "model_output" && Array.isArray(item.content)) {
+      for (const part of item.content) {
+        if (
+          part &&
+          typeof part === "object" &&
+          (part as Record<string, unknown>).type === "text" &&
+          typeof (part as Record<string, unknown>).text === "string"
+        ) {
+          const txt = ((part as Record<string, unknown>).text as string).trim();
+          if (txt) textParts.push(txt);
+        }
+      }
     } else if (stepType === "function_call") {
       const name = typeof item.name === "string" ? item.name : "";
       if (!name) continue;

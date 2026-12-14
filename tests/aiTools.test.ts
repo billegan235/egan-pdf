@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   GEMINI_LIVE_MODEL,
   GEMINI_MODEL,
+  buildInteractionsHistoryInput,
   buildInteractionsTools,
   buildLiveFunctionDeclarations,
   extractInteractionResult,
@@ -122,5 +123,48 @@ describe("aiTools", () => {
     expect(
       shouldAttachDocumentBytes("Summarize this", { ...sampleCtx, hasDocument: false })
     ).toBe(false);
+  });
+
+  it("formats multi-turn history using Interactions API Step[] schema and extracts model_output text", () => {
+    const userContent = [{ type: "text", text: "What about page 4?" }];
+
+    // Single turn returns raw content blocks directly
+    expect(buildInteractionsHistoryInput([], userContent)).toEqual(userContent);
+
+    // Multi-turn wraps prior and current turns in user_input / model_output Steps without role
+    const multi = buildInteractionsHistoryInput(
+      [
+        { role: "user", text: "Hi there" },
+        { role: "assistant", text: "How can I help?" },
+        { role: "user", text: "   " },
+      ],
+      userContent
+    );
+
+    expect(multi).toEqual([
+      { type: "user_input", content: [{ type: "text", text: "Hi there" }] },
+      { type: "model_output", content: [{ type: "text", text: "How can I help?" }] },
+      { type: "user_input", content: userContent },
+    ]);
+    expect(multi.every((step) => !("role" in step))).toBe(true);
+
+    const extracted = extractInteractionResult({
+      steps: [
+        {
+          type: "model_output",
+          content: [{ type: "text", text: "Page 4 looks signed." }],
+        },
+        {
+          type: "function_call",
+          id: "call_2",
+          name: "jump_to_page",
+          arguments: { pageNumber: 4 },
+        },
+      ],
+    });
+    expect(extracted.replyText).toBe("Page 4 looks signed.");
+    expect(extracted.actions).toEqual([
+      { id: "call_2", name: "jump_to_page", args: { pageNumber: 4 } },
+    ]);
   });
 });

@@ -8,6 +8,7 @@ import {
   SIGNATURE_AUDIT_RESPONSE_SCHEMA,
   buildAuditPrompt,
   buildCommandSystemInstruction,
+  buildInteractionsHistoryInput,
   buildInteractionsTools,
   extractInteractionResult,
   parseSignatureAuditResponse,
@@ -216,11 +217,6 @@ export async function runAiCommand(payload: {
     const { GoogleGenAI } = await loadGenAiModule();
     const ai = new GoogleGenAI({ apiKey });
 
-    const recentTurns = payload.history.slice(-8).map((msg) => ({
-      role: msg.role === "assistant" ? "model" : "user",
-      content: msg.text,
-    }));
-
     const userContent: Array<Record<string, unknown>> = [];
     if (payload.pdfBytes && payload.pdfBytes.byteLength > 0) {
       if (payload.pdfBytes.byteLength <= MAX_PDF_BYTE_LIMIT) {
@@ -234,10 +230,7 @@ export async function runAiCommand(payload: {
     }
     userContent.push({ type: "text", text: payload.prompt });
 
-    const inputPayload =
-      recentTurns.length > 0
-        ? [...recentTurns, { role: "user", content: userContent }]
-        : userContent;
+    const inputPayload = buildInteractionsHistoryInput(payload.history, userContent, 8);
 
     const interaction = await ai.interactions.create({
       model: GEMINI_MODEL,
