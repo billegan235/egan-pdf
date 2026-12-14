@@ -1,6 +1,6 @@
 {
   "name": "egan-pdf",
-  "version": "1.1.5",
+  "version": "1.1.6",
   "description": "Fast, zero-bloat Mac & Windows PDF viewer/editor with Encompass eFolder integration",
   "main": "dist-electron/main.js",
   "author": "Egan Financial Group",
@@ -13,9 +13,9 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
     "test": "vitest run",
     "pack:mac": "npm run build && node scripts/pack-mac.mjs",
-    "dist:mac": "npm run build && npx electron-builder --mac dmg --publish never",
+    "dist:mac": "npm run build && npx electron-builder --mac dmg --arm64 --publish never",
     "dist:win": "npm run build && npx electron-builder --win nsis --publish never",
-    "publish:mac": "npm run build && npx electron-builder --mac --publish always",
+    "publish:mac": "npm run build && npx electron-builder --mac --arm64 --publish always",
     "publish:win": "npm run build && npx electron-builder --win --publish always"
   },
   "dependencies": {
