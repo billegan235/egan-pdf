@@ -5,7 +5,9 @@ import { app, safeStorage } from "electron";
 import type { AiSettings, AiStatus } from "./types";
 
 export const GEMINI_STANDARD_MODEL = "gemini-4-hydrogen";
-export const GEMINI_LIVE_MODEL = "gemini-3.8-live";
+export const GEMINI_LIVE_MODEL = "gemini-4-live";
+
+let cachedGeminiApiKey: string | null = null;
 
 const ALLOWED_VOICES = new Set(["Aoede", "Puck", "Charon", "Kore", "Fenrir"]);
 
@@ -64,13 +66,18 @@ export function hasStoredGeminiApiKey(): boolean {
 }
 
 export function loadStoredGeminiApiKey(): string | null {
+  if (cachedGeminiApiKey) return cachedGeminiApiKey;
   try {
     const filePath = getCredsFilePath();
     if (!fs.existsSync(filePath)) return null;
     if (!safeStorage.isEncryptionAvailable()) return null;
     const raw = fs.readFileSync(filePath);
     const key = safeStorage.decryptString(raw).trim();
-    return key || null;
+    if (key) {
+      cachedGeminiApiKey = key;
+      return key;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -89,6 +96,7 @@ export function saveStoredGeminiApiKey(apiKey: string): { ok: boolean; error?: s
     const filePath = getCredsFilePath();
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     fs.writeFileSync(filePath, encrypted);
+    cachedGeminiApiKey = trimmed;
     return { ok: true };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -96,6 +104,7 @@ export function saveStoredGeminiApiKey(apiKey: string): { ok: boolean; error?: s
 }
 
 export function clearStoredGeminiApiKey(): boolean {
+  cachedGeminiApiKey = null;
   try {
     const filePath = getCredsFilePath();
     if (fs.existsSync(filePath)) {

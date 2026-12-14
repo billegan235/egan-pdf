@@ -159,7 +159,7 @@ export function App() {
     configured: false,
     settings: { searchFolders: [], enableWebSearch: false, voiceName: "Aoede" },
     model: "gemini-4-hydrogen",
-    liveModel: "gemini-3.8-live",
+    liveModel: "gemini-4-live",
   });
   const [showAiBar, setShowAiBar] = useState(false);
   const [showAiSettingsModal, setShowAiSettingsModal] = useState(false);

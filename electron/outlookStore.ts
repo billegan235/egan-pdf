@@ -18,6 +18,8 @@ export interface StoredOutlookAppConfig {
   clientId?: string;
 }
 
+let cachedOutlookTokens: StoredOutlookTokens | null = null;
+
 function getTokensFilePath(): string {
   return path.join(app.getPath("userData"), "outlook-tokens.bin");
 }
@@ -114,6 +116,7 @@ export function saveOutlookAppConfig(config: StoredOutlookAppConfig): void {
 }
 
 export function loadOutlookTokens(): StoredOutlookTokens | null {
+  if (cachedOutlookTokens) return cachedOutlookTokens;
   try {
     const fp = getTokensFilePath();
     if (!fs.existsSync(fp)) return null;
@@ -132,6 +135,7 @@ export function loadOutlookTokens(): StoredOutlookTokens | null {
     if (!fs.existsSync(getMetaFilePath())) {
       writeOutlookMeta({ email: result.email, displayName: result.displayName });
     }
+    cachedOutlookTokens = result;
     return result;
   } catch {
     return null;
@@ -148,6 +152,7 @@ export function saveOutlookTokens(tokens: StoredOutlookTokens): { ok: boolean; e
     fs.mkdirSync(path.dirname(fp), { recursive: true });
     fs.writeFileSync(fp, encrypted);
     writeOutlookMeta({ email: tokens.email, displayName: tokens.displayName });
+    cachedOutlookTokens = tokens;
     return { ok: true };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -155,6 +160,7 @@ export function saveOutlookTokens(tokens: StoredOutlookTokens): { ok: boolean; e
 }
 
 export function clearOutlookTokens(): boolean {
+  cachedOutlookTokens = null;
   try {
     const fp = getTokensFilePath();
     if (fs.existsSync(fp)) {

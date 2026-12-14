@@ -9,6 +9,8 @@ export interface EncompassPublicMeta {
   hasPassword: boolean;
 }
 
+let cachedEncompassCreds: EncompassCredentials | null = null;
+
 function getCredsFilePath(): string {
   return path.join(app.getPath("userData"), "encompass-creds.bin");
 }
@@ -68,6 +70,7 @@ export function loadEncompassPublicMeta(): {
 }
 
 export function loadStoredEncompassCredentials(): EncompassCredentials | null {
+  if (cachedEncompassCreds) return cachedEncompassCreds;
   try {
     const filePath = getCredsFilePath();
     if (!fs.existsSync(filePath)) return null;
@@ -80,6 +83,7 @@ export function loadStoredEncompassCredentials(): EncompassCredentials | null {
     if (!fs.existsSync(getMetaFilePath())) {
       writeEncompassPublicMeta(parsed);
     }
+    cachedEncompassCreds = parsed;
     return parsed;
   } catch {
     return null;
@@ -96,6 +100,7 @@ export function saveStoredEncompassCredentials(creds: EncompassCredentials): { o
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     fs.writeFileSync(filePath, encrypted);
     writeEncompassPublicMeta(creds);
+    cachedEncompassCreds = creds;
     return { ok: true };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -103,6 +108,7 @@ export function saveStoredEncompassCredentials(creds: EncompassCredentials): { o
 }
 
 export function clearStoredEncompassCredentials(): boolean {
+  cachedEncompassCreds = null;
   try {
     const filePath = getCredsFilePath();
     if (fs.existsSync(filePath)) {

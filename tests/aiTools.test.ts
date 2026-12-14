@@ -21,9 +21,9 @@ const sampleCtx: AiDocumentContext = {
 };
 
 describe("aiTools", () => {
-  it("uses current Gemini 4 / 3.8 Live models and conditionally includes google_search", () => {
+  it("uses current Gemini 4 / Gemini 4 Live models and conditionally includes google_search", () => {
     expect(GEMINI_MODEL).toBe("gemini-4-hydrogen");
-    expect(GEMINI_LIVE_MODEL).toBe("gemini-3.8-live");
+    expect(GEMINI_LIVE_MODEL).toBe("gemini-4-live");
 
     const withoutWeb = buildInteractionsTools(false);
     expect(withoutWeb.some((t) => t.type === "google_search")).toBe(false);

@@ -50,11 +50,28 @@ jobs:
       - run: npm test
       - run: npm run typecheck
       - if: startsWith(github.ref, 'refs/tags/v')
-        run: npm run publish:mac
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: |
+          if [ -n "$CSC_LINK" ]; then
+            npm run build
+            npx electron-builder --mac --publish always -c.mac.identity=null
+          else
+            npm run publish:mac
+          fi
       - if: "!startsWith(github.ref, 'refs/tags/v')"
-        run: npm run dist:mac
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: |
+          if [ -n "$CSC_LINK" ]; then
+            npm run build
+            npx electron-builder --mac dmg --publish never -c.mac.identity=null
+          else
+            npm run dist:mac
+          fi
       - name: Verify macOS bundle signature
         run: codesign --verify --deep --strict --verbose=2 "release/mac-arm64/Egan PDF.app"
       - uses: actions/upload-artifact@v4
