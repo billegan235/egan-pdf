@@ -260,6 +260,7 @@ export interface ClearPdfBridge {
     files: Array<{ name: string; bytes: Uint8Array }>
   ) => Promise<{ ok: boolean; canceled?: boolean; folderPath?: string; count?: number; error?: string }>;
   emailPdf: (filename: string, bytes: Uint8Array) => Promise<{ ok: boolean; error?: string }>;
+  printWindow: () => Promise<{ ok: boolean; canceled?: boolean; error?: string }>;
   loadStamps: () => Promise<SavedStamp[]>;
   saveStamps: (stamps: SavedStamp[]) => Promise<boolean>;
   recents: {

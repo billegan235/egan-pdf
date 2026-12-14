@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type {
   AiActionCall,
   AiAuditResult,
@@ -32,6 +33,7 @@ import { ThumbnailRail } from "./components/ThumbnailRail";
 import { TopBar } from "./components/TopBar";
 import { CompressModal } from "./components/CompressModal";
 import { LiveAudioEngine } from "./lib/liveAudioEngine";
+import { formatPrintJobTitle } from "./lib/printHelper";
 import { clampZoomScale, computeStepZoomScale } from "./lib/zoomMath";
 import {
   cloneTabPagesForInsert,
@@ -61,6 +63,8 @@ import {
   compressPdfToTargetMb,
   loadPdfPagesFallback,
   rasterizePageForRedactionOrExport,
+  renderPagesForPrint,
+  type RenderedPrintPage,
 } from "./lib/pdfRender";
 import type {
   ActiveLoanContext,
@@ -181,6 +185,13 @@ export function App() {
   const [effectiveFitScale, setEffectiveFitScale] = useState(1);
   const effectiveFitScaleRef = useRef(1);
   effectiveFitScaleRef.current = effectiveFitScale;
+
+  // Print state
+  const [isPrinting, setIsPrinting] = useState(false);
+  const [printJob, setPrintJob] = useState<{ title: string; pages: RenderedPrintPage[] } | null>(
+    null
+  );
+  const printingRef = useRef(false);
 
   // Toast feedback
   const [toast, setToast] = useState<{ text: string; isError?: boolean } | null>(null);
@@ -1216,6 +1227,92 @@ export function App() {
     setShowEmailDraftModal(true);
   }, []);
 
+  const handlePrint = useCallback(async () => {
+    const tab = activeTabIdRef.current
+      ? tabsRef.current.find((t) => t.id === activeTabIdRef.current)
+      : null;
+    if (!tab || tab.pages.length === 0) {
+      notify("Open a PDF first to print.", true);
+      return;
+    }
+    if (printingRef.current) return;
+    printingRef.current = true;
+    setIsPrinting(true);
+    notify(
+      tab.pages.length > 1
+        ? `Preparing ${tab.pages.length} pages to print…`
+        : "Preparing print…"
+    );
+    try {
+      const rendered = await renderPagesForPrint(tab.sources, tab.pages);
+      setPrintJob({
+        title: formatPrintJobTitle(tab.documentName),
+        pages: rendered,
+      });
+    } catch (err) {
+      printingRef.current = false;
+      setIsPrinting(false);
+      notify(err instanceof Error ? err.message : "Could not prepare document for print.", true);
+    }
+  }, [notify]);
+
+  useEffect(() => {
+    if (!printJob) return;
+    let cancelled = false;
+    const prevTitle = document.title;
+
+    void (async () => {
+      try {
+        await new Promise<void>((r) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => r()))
+        );
+        const imgs = Array.from(
+          document.querySelectorAll<HTMLImageElement>(".egan-print-sheet img")
+        );
+        await Promise.all(
+          imgs.map(async (img) => {
+            if (typeof img.decode === "function") {
+              await img.decode().catch(() => {});
+            } else if (!img.complete) {
+              await new Promise<void>((res) => {
+                img.onload = () => res();
+                img.onerror = () => res();
+              });
+            }
+          })
+        );
+        if (cancelled) return;
+        document.title = printJob.title;
+        if (window.clearPdf?.printWindow) {
+          const res = await window.clearPdf.printWindow();
+          if (!res.ok && res.error) {
+            notify(res.error, true);
+          }
+        } else {
+          window.print();
+        }
+      } catch (err) {
+        if (!cancelled) {
+          notify(err instanceof Error ? err.message : "Print failed.", true);
+        }
+      } finally {
+        document.title = prevTitle;
+        for (const p of printJob.pages) {
+          URL.revokeObjectURL(p.url);
+        }
+        if (!cancelled) {
+          setPrintJob(null);
+          setIsPrinting(false);
+          printingRef.current = false;
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [printJob, notify]);
+
   const handleOpenOutlookAttachment = useCallback(
     async (item: OutlookAttachmentItem, insertIntoCurrent: boolean) => {
       if (!window.clearPdf?.outlook) return;
@@ -1541,6 +1638,9 @@ export function App() {
         case "email":
           handleEmail();
           break;
+        case "print":
+          void handlePrint();
+          break;
         case "undo":
           handleUndo();
           break;
@@ -1599,6 +1699,7 @@ export function App() {
     handleSave,
     handleSaveAs,
     handleEmail,
+    handlePrint,
     handleUndo,
     handleRedo,
     updateActiveTab,
@@ -2024,6 +2125,8 @@ export function App() {
           setShowSaveToEfolderModal(true);
         }}
         onEmail={handleEmail}
+        onPrint={() => void handlePrint()}
+        isPrinting={isPrinting}
         showOutlook={showOutlookDrawer}
         outlookConnected={outlookStatus.connected}
         onToggleOutlook={() => {
@@ -2571,6 +2674,21 @@ export function App() {
           {toast.text}
         </div>
       )}
+
+      {printJob &&
+        createPortal(
+          <div className="egan-print-sheet" aria-hidden="true">
+            {printJob.pages.map((p) => (
+              <div
+                key={p.id}
+                className={`egan-print-page ${p.isLandscape ? "is-landscape" : "is-portrait"}`}
+              >
+                <img src={p.url} alt="" />
+              </div>
+            ))}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

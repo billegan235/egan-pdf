@@ -119,3 +119,82 @@ textarea {
   user-select: text;
   -webkit-user-select: text;
 }
+
+@page {
+  margin: 0;
+}
+
+@page egan-portrait {
+  size: portrait;
+  margin: 0;
+}
+
+@page egan-landscape {
+  size: landscape;
+  margin: 0;
+}
+
+@media screen {
+  .egan-print-sheet {
+    display: none !important;
+  }
+}
+
+@media print {
+  html,
+  body {
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  #root {
+    display: none !important;
+  }
+
+  .egan-print-sheet {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .egan-print-page {
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    width: 100vw;
+    height: 99.6vh;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    break-after: page;
+    page-break-after: always;
+    break-inside: avoid;
+    background: #ffffff;
+  }
+
+  .egan-print-page.is-portrait {
+    page: egan-portrait;
+  }
+
+  .egan-print-page.is-landscape {
+    page: egan-landscape;
+  }
+
+  .egan-print-page:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
+  .egan-print-page img {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+  }
+}

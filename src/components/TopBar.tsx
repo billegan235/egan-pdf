@@ -12,6 +12,7 @@ import {
   Minimize2,
   PanelLeft,
   PenTool,
+  Printer,
   Redo2,
   Save,
   Sparkles,
@@ -63,6 +64,8 @@ interface TopBarProps {
   onToggleEncompass: () => void;
   onOpenSaveEncompass: () => void;
   onEmail: () => void;
+  onPrint: () => void;
+  isPrinting?: boolean;
   showOutlook: boolean;
   outlookConnected: boolean;
   onToggleOutlook: () => void;
@@ -114,6 +117,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleEncompass,
   onOpenSaveEncompass,
   onEmail,
+  onPrint,
+  isPrinting = false,
   showOutlook,
   outlookConnected,
   onToggleOutlook,
@@ -519,6 +524,20 @@ export const TopBar: React.FC<TopBarProps> = ({
               <ChevronDown className="w-3.5 h-3.5 shrink-0" />
             </button>
 
+            <button
+              onClick={() => {
+                setOpenMenu(null);
+                onPrint();
+              }}
+              disabled={isPrinting}
+              title="Print PDF (⌘P)"
+              aria-label="Print PDF"
+              className="h-8 px-2 flex items-center gap-1.5 bg-[#16304a] hover:bg-[#1e3f60] disabled:opacity-50 border border-[#c4a265]/35 text-[#fffaf3] text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer disabled:cursor-wait"
+            >
+              <Printer className="w-3.5 h-3.5 text-[#c4a265] shrink-0" />
+              <span className="hidden xl:inline">{isPrinting ? "Printing…" : "Print"}</span>
+            </button>
+
             <div className="h-8 flex items-center bg-[#16304a] border border-[#c4a265]/35 overflow-hidden divide-x divide-[#c4a265]/25 shrink-0">
               <button
                 onClick={onEmail}
@@ -603,6 +622,20 @@ export const TopBar: React.FC<TopBarProps> = ({
             <span className="text-[10px] text-[#6b6459]">⌘⌥S</span>
           </button>
           <div className="my-1 border-t border-[#d9d0c2]" />
+          <button
+            onClick={() => {
+              setOpenMenu(null);
+              onPrint();
+            }}
+            disabled={isPrinting}
+            className="w-full px-3 py-2 hover:bg-[#ede6d9] disabled:opacity-50 flex items-center justify-between text-[#1c1915] cursor-pointer"
+          >
+            <span className="flex items-center gap-2">
+              <Printer className="w-3.5 h-3.5 text-[#0c1f33]" />
+              <span>{isPrinting ? "Preparing Print…" : "Print…"}</span>
+            </span>
+            <span className="text-[10px] text-[#6b6459]">⌘P</span>
+          </button>
           <button
             onClick={() => {
               setOpenMenu(null);

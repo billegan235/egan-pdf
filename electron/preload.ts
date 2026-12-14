@@ -68,6 +68,8 @@ const bridge: ClearPdfBridge = {
   emailPdf: (filename: string, bytes: Uint8Array) =>
     ipcRenderer.invoke("file:email-pdf", { filename, bytes }),
 
+  printWindow: () => ipcRenderer.invoke("window:print"),
+
   loadStamps: () => ipcRenderer.invoke("stamps:load"),
 
   saveStamps: (stamps: SavedStamp[]) => ipcRenderer.invoke("stamps:save", stamps),

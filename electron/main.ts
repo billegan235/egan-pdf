@@ -357,6 +357,11 @@ function buildAppMenu(): void {
           label: "Email PDF…",
           click: () => sendMenuCommand("email"),
         },
+        {
+          label: "Print…",
+          accelerator: "CmdOrCtrl+P",
+          click: () => sendMenuCommand("print"),
+        },
         { type: "separator" },
         {
           label: "Close Tab",
@@ -738,6 +743,29 @@ function registerIpcHandlers(): void {
   ipcMain.on("window:close-current", (event) => {
     BrowserWindow.fromWebContents(event.sender)?.close();
   });
+
+  ipcMain.handle(
+    "window:print",
+    async (event): Promise<{ ok: boolean; canceled?: boolean; error?: string }> => {
+      if (event.sender.isDestroyed()) {
+        return { ok: false, error: "Window closed before printing." };
+      }
+      return await new Promise((resolve) => {
+        event.sender.print({ silent: false, printBackground: true }, (success, failureReason) => {
+          if (success) {
+            resolve({ ok: true });
+            return;
+          }
+          const reason = String(failureReason || "");
+          if (/cancel/i.test(reason)) {
+            resolve({ ok: true, canceled: true });
+            return;
+          }
+          resolve({ ok: false, error: reason || "Print failed." });
+        });
+      });
+    }
+  );
 
   const supportedFilters: Electron.FileFilter[] = [
     { name: "All Supported Documents & Photos", extensions: [...SUPPORTED_EXTENSIONS] },

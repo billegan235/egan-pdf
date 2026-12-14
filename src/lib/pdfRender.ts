@@ -4,6 +4,7 @@ import { PDFDocument } from "pdf-lib";
 import type { PageAnnotation, PageRef, SourceAsset } from "../types/pdf";
 import { enhanceScanImageData, isBlankImageData, type ScanEnhanceOptions } from "./imageOps";
 import { buildPdfBytes, getEffectivePageSize, nextId, normalizeRotation } from "./pdfEngine";
+import { getPrintDpiScale, getPrintImageFormat, isLandscapePage } from "./printHelper";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -521,4 +522,52 @@ export async function compressPdfToTargetMb(
     hitTarget: bestBytes.byteLength <= targetBytes,
     presetLabel: bestLabel,
   };
+}
+
+export interface RenderedPrintPage {
+  id: string;
+  url: string;
+  isLandscape: boolean;
+}
+
+/** Rasterizes all pages with annotations, redactions, and rotations into object URLs for native print. */
+export async function renderPagesForPrint(
+  sources: Map<string, SourceAsset>,
+  pages: PageRef[]
+): Promise<RenderedPrintPage[]> {
+  const dpiScale = getPrintDpiScale(pages.length);
+  const { mime, quality } = getPrintImageFormat(pages.length);
+  const rendered: RenderedPrintPage[] = [];
+  const canvas = document.createElement("canvas");
+
+  try {
+    for (const page of pages) {
+      const effective = getEffectivePageSize(page);
+      const targetW = Math.max(1, Math.round(effective.widthPt * dpiScale));
+      await renderBasePageToCanvas(sources, page, canvas, targetW);
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        await paintAnnotationsOnCanvas(ctx, page.annotations, canvas.width, canvas.height);
+      }
+
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob(
+          (b) => (b ? resolve(b) : reject(new Error("Could not render print page image."))),
+          mime,
+          quality
+        );
+      });
+      rendered.push({
+        id: page.id,
+        url: URL.createObjectURL(blob),
+        isLandscape: isLandscapePage(effective.widthPt, effective.heightPt),
+      });
+    }
+    return rendered;
+  } catch (err) {
+    for (const item of rendered) {
+      URL.revokeObjectURL(item.url);
+    }
+    throw err;
+  }
 }
