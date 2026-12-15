@@ -20,6 +20,9 @@ const args = ["electron-builder", "--mac", "--dir"];
 if (resolvedIdentity) {
   console.log(`[pack:mac] Using local Code Signing certificate: "${resolvedIdentity}"`);
   args.push(`-c.mac.identity=${resolvedIdentity}`);
+  if (!resolvedIdentity.startsWith("Developer ID Application")) {
+    args.push("-c.mac.timestamp=none");
+  }
 } else {
   console.log(
     `[pack:mac] Certificate "${preferredIdentity}" not found in Keychain; using ad-hoc signing ("-").`
