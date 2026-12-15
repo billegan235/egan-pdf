@@ -627,3 +627,54 @@ export async function renderPagesForPrint(
     throw err;
   }
 }
+
+/**
+ * Extracts readable text from the active document (prioritizing the current
+ * page first) up to maxChars so Live Voice can answer immediately on connect.
+ */
+export async function extractDocumentTextForAi(
+  sources: Map<string, SourceAsset>,
+  pages: PageRef[],
+  currentPageNumber = 1,
+  maxChars = 12_000
+): Promise<string> {
+  if (pages.length === 0 || maxChars <= 0) return "";
+  const clampedCurrent = Math.max(1, Math.min(pages.length, Math.round(currentPageNumber || 1)));
+  const orderedIndices: number[] = [clampedCurrent - 1];
+  for (let i = 0; i < pages.length; i += 1) {
+    if (i !== clampedCurrent - 1) orderedIndices.push(i);
+  }
+
+  const blocks: string[] = [];
+  let totalLen = 0;
+
+  for (const idx of orderedIndices) {
+    if (totalLen >= maxChars) break;
+    const pageRef = pages[idx];
+    const source = sources.get(pageRef.sourceId);
+    if (!source || source.kind !== "pdf" || pageRef.enhancedImageBytes) continue;
+    try {
+      const proxy = await getPdfProxy(source);
+      const pdfPage = await proxy.getPage(pageRef.sourcePageIndex + 1);
+      const content = await pdfPage.getTextContent();
+      const lineText = content.items
+        .map((item) => ("str" in item && typeof item.str === "string" ? item.str : ""))
+        .join(" ")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (!lineText) continue;
+      const header = `[Page ${idx + 1}] `;
+      const remaining = maxChars - totalLen - header.length;
+      if (remaining <= 20) break;
+      const clipped = lineText.slice(0, remaining).trim();
+      if (!clipped) break;
+      const block = `${header}${clipped}`;
+      blocks.push(block);
+      totalLen += block.length + 1;
+    } catch {
+      // Skip image-only or unreadable pages gracefully
+    }
+  }
+
+  return blocks.join("\n");
+}

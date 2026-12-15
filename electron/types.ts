@@ -208,6 +208,7 @@ export interface AiDocumentContext {
   selectedPages: number[];
   activeLoanLabel?: string;
   openTabNames: string[];
+  documentTextPreview?: string;
 }
 
 export interface AiCommandMessage {
@@ -384,6 +385,14 @@ export interface ClearPdfBridge {
       docContext: AiDocumentContext;
       pdfBytes?: Uint8Array;
     }) => Promise<AiCommandResponse>;
+    analyzeDocument: (payload: {
+      bytes: Uint8Array;
+      documentName: string;
+      totalPages: number;
+      currentPage: number;
+      question: string;
+      pageNumbers?: number[];
+    }) => Promise<{ ok: boolean; answer?: string; error?: string }>;
     searchLocalFiles: (query: string) => Promise<{
       ok: boolean;
       matches: AiLocalFileMatch[];

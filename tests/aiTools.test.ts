@@ -5,6 +5,7 @@ import {
   buildInteractionsHistoryInput,
   buildInteractionsTools,
   buildLiveFunctionDeclarations,
+  buildLiveSystemInstruction,
   extractInteractionResult,
   parseSignatureAuditResponse,
   shouldAttachDocumentBytes,
@@ -37,9 +38,17 @@ describe("aiTools", () => {
 
     const liveDecls = buildLiveFunctionDeclarations();
     expect(liveDecls.every((d) => d.behavior === "NON_BLOCKING")).toBe(true);
+    expect(liveDecls.some((d) => d.name === "read_document")).toBe(true);
     expect(liveDecls.some((d) => d.name === "run_signature_audit")).toBe(true);
     expect(liveDecls.some((d) => d.name === "search_outlook_emails")).toBe(true);
     expect(liveDecls.some((d) => d.name === "draft_email")).toBe(true);
+
+    const liveInstruction = buildLiveSystemInstruction({
+      ...sampleCtx,
+      documentTextPreview: "[Page 5] Borrower: Jane Doe | Rate: 6.125%",
+    });
+    expect(liveInstruction).toContain("read_document");
+    expect(liveInstruction).toContain("Borrower: Jane Doe | Rate: 6.125%");
   });
 
   it("extracts text and function calls from interaction.steps schema", () => {
@@ -119,6 +128,8 @@ describe("aiTools", () => {
       false
     );
     expect(shouldAttachDocumentBytes("Summarize this closing disclosure", sampleCtx)).toBe(true);
+    expect(shouldAttachDocumentBytes("Find the closing date", sampleCtx)).toBe(true);
+    expect(shouldAttachDocumentBytes("Draft an email summarizing this contract", sampleCtx)).toBe(true);
     expect(shouldAttachDocumentBytes("Check which page has a missing borrower signature", sampleCtx)).toBe(true);
     expect(
       shouldAttachDocumentBytes("Summarize this", { ...sampleCtx, hasDocument: false })

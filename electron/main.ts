@@ -4,7 +4,13 @@ import os from "node:os";
 import path from "node:path";
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, session, shell, systemPreferences } from "electron";
 import { AiLiveSessionManager } from "./aiLiveSession";
-import { draftEmailWithAi, runAiCommand, runSignatureAudit, testGeminiConnection } from "./aiService";
+import {
+  analyzeDocumentWithAi,
+  draftEmailWithAi,
+  runAiCommand,
+  runSignatureAudit,
+  testGeminiConnection,
+} from "./aiService";
 import {
   clearStoredGeminiApiKey,
   getAiStatus,
@@ -1350,6 +1356,21 @@ function registerIpcHandlers(): void {
         pdfBytes?: Uint8Array;
       }
     ) => runAiCommand(payload)
+  );
+
+  ipcMain.handle(
+    "ai:analyze-document",
+    async (
+      _event,
+      payload: {
+        bytes: Uint8Array;
+        documentName: string;
+        totalPages: number;
+        currentPage: number;
+        question: string;
+        pageNumbers?: number[];
+      }
+    ) => analyzeDocumentWithAi(payload)
   );
 
   ipcMain.handle("ai:search-local-files", async (_event, query: string) =>

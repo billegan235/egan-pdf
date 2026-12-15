@@ -21,20 +21,13 @@ function getSettingsFilePath(): string {
 
 export function getDefaultSearchFolders(): string[] {
   const home = os.homedir();
-  const candidates = ["Downloads", "Desktop", "Documents"].map((dir) => path.join(home, dir));
-  const existing = candidates.filter((dir) => {
-    try {
-      return fs.existsSync(dir) && fs.statSync(dir).isDirectory();
-    } catch {
-      return false;
-    }
-  });
-  return existing.length > 0 ? existing : candidates;
+  return ["Downloads", "Desktop", "Documents"].map((dir) => path.join(home, dir));
 }
 
 function sanitizeSettings(raw: Partial<AiSettings> | null | undefined): AiSettings {
-  const defaults = getDefaultSearchFolders();
-  const rawFolders = Array.isArray(raw?.searchFolders) ? raw.searchFolders : defaults;
+  const rawFolders = Array.isArray(raw?.searchFolders)
+    ? raw.searchFolders
+    : getDefaultSearchFolders();
   const dedupedFolders: string[] = [];
   const seen = new Set<string>();
   for (const item of rawFolders) {

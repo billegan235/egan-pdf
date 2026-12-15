@@ -72,6 +72,7 @@ import {
 import {
   clearPdfRenderCache,
   compressPdfToTargetMb,
+  extractDocumentTextForAi,
   loadPdfPagesFallback,
   rasterizePageForRedactionOrExport,
   renderPagesForPrint,
@@ -667,7 +668,7 @@ export function App() {
   );
 
   const executeAiAction = useCallback(
-    async (action: AiActionCall): Promise<{ ok: boolean; summary: string }> => {
+    async (action: AiActionCall): Promise<{ ok: boolean; summary: string; detail?: string }> => {
       const tab = activeTabIdRef.current
         ? tabsRef.current.find((t) => t.id === activeTabIdRef.current)
         : null;
@@ -775,6 +776,42 @@ export function App() {
           const openGrid = Boolean(action.args.open ?? true);
           setShowPageGrid(openGrid);
           return { ok: true, summary: openGrid ? "Opened Page Grid view" : "Returned to Reader view" };
+        }
+        case "read_document": {
+          if (!tab || tab.pages.length === 0) {
+            return { ok: false, summary: "No PDF is open." };
+          }
+          if (!window.clearPdf?.ai?.analyzeDocument) {
+            return { ok: false, summary: "Document reading bridge is unavailable." };
+          }
+          const question = String(
+            action.args.question || "Read and answer the user's question about this document."
+          ).trim();
+          const { ids, validNums } = pickPageIdsFromNums(action.args.pageNumbers);
+          const pagesToRead = ids.size > 0 ? tab.pages.filter((p) => ids.has(p.id)) : tab.pages;
+          const bytes = await buildPdfBytes(tab.sources, pagesToRead, {
+            flatten: false,
+            rasterizeRedactedPage: (p) => rasterizePageForRedactionOrExport(tab.sources, p, 2.0),
+          });
+          const res = await window.clearPdf.ai.analyzeDocument({
+            bytes,
+            documentName: tab.documentName,
+            totalPages: tab.pages.length,
+            currentPage: tab.currentPage,
+            question,
+            ...(validNums.length > 0 ? { pageNumbers: validNums } : {}),
+          });
+          if (!res.ok || !res.answer) {
+            return { ok: false, summary: res.error || "Could not read document." };
+          }
+          return {
+            ok: true,
+            summary:
+              validNums.length > 0
+                ? `Read Page ${validNums.join(", ")} of ${tab.documentName}`
+                : `Read ${tab.documentName}`,
+            detail: res.answer,
+          };
         }
         case "run_signature_audit": {
           const thorough = Boolean(action.args.thorough);
@@ -1027,6 +1064,27 @@ export function App() {
       const engine = new LiveAudioEngine();
       liveAudioRef.current = engine;
       const docContext = buildAiDocumentContext();
+      const activeTab = activeTabIdRef.current
+        ? tabsRef.current.find((t) => t.id === activeTabIdRef.current)
+        : null;
+      if (activeTab && activeTab.pages.length > 0) {
+        try {
+          const preview = await Promise.race([
+            extractDocumentTextForAi(
+              activeTab.sources,
+              activeTab.pages,
+              activeTab.currentPage,
+              12_000
+            ),
+            new Promise<string>((resolve) => window.setTimeout(() => resolve(""), 2500)),
+          ]);
+          if (preview) {
+            docContext.documentTextPreview = preview;
+          }
+        } catch {
+          // Non-fatal; Live Voice still has read_document for full PDF reading
+        }
+      }
       const startRes = await window.clearPdf.ai.liveStart(docContext);
       if (!startRes.ok) {
         await stopLiveVoice();
@@ -1118,7 +1176,11 @@ export function App() {
                 responses.push({
                   id: call.id,
                   name: call.name,
-                  response: { ok: outcome.ok, summary: outcome.summary },
+                  response: {
+                    ok: outcome.ok,
+                    summary: outcome.summary,
+                    ...(outcome.detail ? { answer: outcome.detail } : {}),
+                  },
                 });
               }
               if (badges.length > 0) {

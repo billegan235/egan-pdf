@@ -146,6 +146,14 @@ const bridge: ClearPdfBridge = {
       docContext: AiDocumentContext;
       pdfBytes?: Uint8Array;
     }) => ipcRenderer.invoke("ai:run-command", payload),
+    analyzeDocument: (payload: {
+      bytes: Uint8Array;
+      documentName: string;
+      totalPages: number;
+      currentPage: number;
+      question: string;
+      pageNumbers?: number[];
+    }) => ipcRenderer.invoke("ai:analyze-document", payload),
     searchLocalFiles: (query: string) => ipcRenderer.invoke("ai:search-local-files", query),
     checkMicPermission: () => ipcRenderer.invoke("ai:check-mic-permission"),
     liveStart: (docContext: AiDocumentContext) => ipcRenderer.invoke("ai:live-start", docContext),
