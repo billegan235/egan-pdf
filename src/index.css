@@ -198,3 +198,67 @@ textarea {
     object-fit: contain;
   }
 }
+
+/* Selectable PDF text overlay (pdfjs-dist v4 TextLayer) */
+.egan-text-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  text-align: initial;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+  user-select: text !important;
+  -webkit-user-select: text !important;
+  pointer-events: auto;
+  z-index: 2;
+}
+
+.egan-text-layer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+
+.egan-text-layer > :not(.markedContent),
+.egan-text-layer .markedContent span:not(.markedContent) {
+  z-index: 1;
+}
+
+.egan-text-layer span.markedContent {
+  top: 0;
+  height: 0;
+}
+
+.egan-text-layer ::selection {
+  background: rgba(12, 31, 51, 0.24);
+}
+
+.egan-text-layer br::selection {
+  background: transparent;
+}
+
+.egan-text-layer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.egan-text-layer.is-disabled,
+.egan-text-layer.is-disabled :is(span, br) {
+  pointer-events: none !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  cursor: inherit !important;
+}

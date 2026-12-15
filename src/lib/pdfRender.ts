@@ -200,6 +200,60 @@ export async function renderBasePageToCanvas(
   }
 }
 
+/**
+ * Renders the selectable PDF text layer into an empty container matching
+ * the pixel dimensions of the rendered page canvas.
+ */
+export async function renderTextLayerToDiv(
+  source: SourceAsset | undefined,
+  pageRef: PageRef,
+  container: HTMLElement,
+  pxW: number,
+  pxH: number,
+  options?: { isCancelled?: () => boolean }
+): Promise<void> {
+  if (!source || source.kind !== "pdf" || pageRef.enhancedImageBytes) {
+    container.replaceChildren();
+    return;
+  }
+
+  const proxy = await getPdfProxy(source);
+  if (options?.isCancelled?.()) return;
+
+  const pdfPage = await proxy.getPage(pageRef.sourcePageIndex + 1);
+  if (options?.isCancelled?.()) return;
+
+  const totalRot = normalizeRotation(pageRef.baseRotation + pageRef.rotationDelta);
+  const baseViewport = pdfPage.getViewport({ scale: 1, rotation: totalRot });
+  const renderScale = baseViewport.width > 0 ? pxW / baseViewport.width : 1;
+  const viewport = pdfPage.getViewport({ scale: renderScale, rotation: totalRot });
+
+  const textContent = await pdfPage.getTextContent();
+  if (options?.isCancelled?.()) return;
+
+  container.replaceChildren();
+  container.style.width = `${Math.max(1, Math.round(pxW))}px`;
+  container.style.height = `${Math.max(1, Math.round(pxH))}px`;
+  container.style.setProperty("--scale-factor", String(viewport.scale));
+
+  const textLayer = new pdfjsLib.TextLayer({
+    textContentSource: textContent,
+    container,
+    viewport,
+  });
+
+  if (options?.isCancelled?.()) {
+    textLayer.cancel();
+    return;
+  }
+
+  await textLayer.render();
+  if (options?.isCancelled?.()) {
+    textLayer.cancel();
+    container.replaceChildren();
+  }
+}
+
 export async function paintAnnotationsOnCanvas(
   ctx: CanvasRenderingContext2D,
   annotations: PageAnnotation[],

@@ -3,6 +3,8 @@ import {
   Building2,
   Calendar,
   Circle,
+  ClipboardPaste,
+  Copy,
   Eraser,
   EyeOff,
   FilePlus2,
@@ -24,7 +26,7 @@ import type { RecentFileEntry, SavedStamp } from "../../electron/types";
 import { EGAN_TAB_DRAG_MIME } from "../lib/tabManager";
 import type { ActiveTool, PageAnnotation, PageRef, SourceAsset } from "../types/pdf";
 import { getEffectivePageSize, nextId } from "../lib/pdfEngine";
-import { renderBasePageToCanvas } from "../lib/pdfRender";
+import { renderBasePageToCanvas, renderTextLayerToDiv } from "../lib/pdfRender";
 import {
   clampZoomScale,
   computeAnchoredScroll,
@@ -110,6 +112,7 @@ interface PageCanvasProps {
   onAddAnnotation: (pageId: string, ann: PageAnnotation) => void;
   onUpdateAnnotation: (pageId: string, annId: string, patch: Partial<PageAnnotation>) => void;
   onDeleteAnnotation: (pageId: string, annId: string) => void;
+  onCopyAnnotation: (pageId: string, ann: PageAnnotation) => void;
   onOpenStampModal: () => void;
   registerPageEl: (pageNumber: number, el: HTMLDivElement | null) => void;
 }
@@ -130,11 +133,13 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
   onAddAnnotation,
   onUpdateAnnotation,
   onDeleteAnnotation,
+  onCopyAnnotation,
   onOpenStampModal,
   registerPageEl,
 }) => {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const textLayerRef = useRef<HTMLDivElement>(null);
   const editingInputRef = useRef<HTMLInputElement>(null);
   const didDragMoveRef = useRef(false);
   const wasSelectedOnDownRef = useRef(false);
@@ -217,6 +222,7 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
     return () => window.clearTimeout(t);
   }, [contentSig, displayWidthPx, settledWidthPx]);
 
+  const settledHeightPx = Math.round((settledWidthPx * eff.heightPt) / Math.max(1, eff.widthPt));
   const renderKey = `${contentSig}-${settledWidthPx}`;
 
   useEffect(() => {
@@ -252,6 +258,24 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
     };
   }, [isVisible, renderKey, sources, page, settledWidthPx]);
 
+  useEffect(() => {
+    const container = textLayerRef.current;
+    if (!container) return;
+    if (!isVisible || page.enhancedImageBytes) {
+      container.replaceChildren();
+      return;
+    }
+    const source = sources.get(page.sourceId);
+    let cancelled = false;
+    void renderTextLayerToDiv(source, page, container, settledWidthPx, settledHeightPx, {
+      isCancelled: () => cancelled,
+    }).catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isVisible, renderKey, sources, page, settledWidthPx, settledHeightPx]);
+
   const toNorm = (clientX: number, clientY: number) => {
     const rect = wrapperRef.current!.getBoundingClientRect();
     return {
@@ -261,7 +285,10 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
   };
 
   const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (e.target !== e.currentTarget) return;
+    const isPageSurface =
+      e.target === e.currentTarget ||
+      Boolean(textLayerRef.current && textLayerRef.current.contains(e.target as Node));
+    if (!isPageSurface) return;
 
     onSelectAnn(null);
     const pt = toNorm(e.clientX, e.clientY);
@@ -498,13 +525,27 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
     >
       <canvas ref={canvasRef} className="w-full h-full block pointer-events-none" />
 
+      <div
+        ref={textLayerRef}
+        className={`egan-text-layer${activeTool !== "select" ? " is-disabled" : ""}`}
+        style={{
+          width: settledWidthPx,
+          height: settledHeightPx,
+          transform:
+            settledWidthPx > 0 && Math.abs(displayWidthPx - settledWidthPx) > 0.5
+              ? `scale(${displayWidthPx / settledWidthPx})`
+              : undefined,
+          transformOrigin: "0 0",
+        }}
+      />
+
       {/* SVG Layer for Lines */}
       {(lineAnnotations.length > 0 || (drawBox && activeTool === "line")) && (
         <svg
           width={displayWidthPx}
           height={displayHeightPx}
           viewBox={`0 0 ${displayWidthPx} ${displayHeightPx}`}
-          className="absolute inset-0 pointer-events-none"
+          className="absolute inset-0 pointer-events-none z-10"
         >
           {lineAnnotations.map((ann) => {
             const x1 = ann.x * displayWidthPx;
@@ -589,26 +630,40 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
         </svg>
       )}
 
-      {/* Delete button for selected line */}
+      {/* Copy & Delete buttons for selected line */}
       {lineAnnotations
         .filter((a) => a.id === selectedAnnId)
         .map((ann) => {
           const midX = ((ann.x + (ann.x2 ?? ann.x)) / 2) * 100;
           const midY = ((ann.y + (ann.y2 ?? ann.y)) / 2) * 100;
           return (
-            <button
-              key={`del-${ann.id}`}
+            <div
+              key={`actions-${ann.id}`}
               style={{ left: `${midX}%`, top: `${midY}%` }}
               onMouseDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                onDeleteAnnotation(page.id, ann.id);
-              }}
-              className="absolute -translate-x-1/2 -translate-y-1/2 z-20 w-5 h-5 rounded-full bg-[#8f3d32] text-[#fffaf3] flex items-center justify-center shadow cursor-pointer"
-              title="Remove line"
+              className="absolute -translate-x-1/2 -translate-y-1/2 z-20 flex items-center gap-1"
             >
-              <Trash2 className="w-3 h-3" />
-            </button>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCopyAnnotation(page.id, ann);
+                }}
+                className="w-5 h-5 rounded-full bg-[#0c1f33] text-[#fffaf3] border border-[#c4a265] flex items-center justify-center shadow cursor-pointer"
+                title="Copy line (⌘C)"
+              >
+                <Copy className="w-2.5 h-2.5" />
+              </button>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDeleteAnnotation(page.id, ann.id);
+                }}
+                className="w-5 h-5 rounded-full bg-[#8f3d32] text-[#fffaf3] flex items-center justify-center shadow cursor-pointer"
+                title="Remove line"
+              >
+                <Trash2 className="w-3 h-3" />
+              </button>
+            </div>
           );
         })}
 
@@ -682,7 +737,7 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
                 setEditingAnnId(ann.id);
               }
             }}
-            className={`absolute group ${isEditing ? "cursor-text" : "cursor-move"} ${
+            className={`absolute group z-10 ${isEditing ? "cursor-text" : "cursor-move"} ${
               isSel ? "ring-2 ring-[#a67c3d] ring-offset-1" : ""
             }`}
           >
@@ -816,9 +871,20 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
                   onMouseDown={(e) => e.stopPropagation()}
                   onClick={(e) => {
                     e.stopPropagation();
+                    onCopyAnnotation(page.id, ann);
+                  }}
+                  className="absolute -top-3 right-3 z-20 w-5 h-5 rounded-full bg-[#0c1f33] text-[#fffaf3] border border-[#c4a265] flex items-center justify-center shadow cursor-pointer"
+                  title="Copy markup (⌘C)"
+                >
+                  <Copy className="w-2.5 h-2.5" />
+                </button>
+                <button
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
                     onDeleteAnnotation(page.id, ann.id);
                   }}
-                  className="absolute -top-3 -right-3 w-5 h-5 rounded-full bg-[#8f3d32] text-[#fffaf3] flex items-center justify-center shadow cursor-pointer"
+                  className="absolute -top-3 -right-3 z-20 w-5 h-5 rounded-full bg-[#8f3d32] text-[#fffaf3] flex items-center justify-center shadow cursor-pointer"
                   title="Remove"
                 >
                   <Trash2 className="w-3 h-3" />
@@ -968,6 +1034,10 @@ interface ContinuousViewerProps {
   onAddAnnotation: (pageId: string, ann: PageAnnotation) => void;
   onUpdateAnnotation: (pageId: string, annId: string, patch: Partial<PageAnnotation>) => void;
   onDeleteAnnotation: (pageId: string, annId: string) => void;
+  selectedAnnId: string | null;
+  onSelectAnn: (id: string | null) => void;
+  onCopyAnnotation: (pageId: string, ann: PageAnnotation) => void;
+  onPasteOntoPage: () => void;
   onOpenFile: () => void;
   onOpenEncompass: () => void;
   recentFiles: RecentFileEntry[];
@@ -1002,6 +1072,10 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
   onAddAnnotation,
   onUpdateAnnotation,
   onDeleteAnnotation,
+  selectedAnnId,
+  onSelectAnn,
+  onCopyAnnotation,
+  onPasteOntoPage,
   onOpenFile,
   onOpenEncompass,
   recentFiles,
@@ -1019,7 +1093,6 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const pageElMapRef = useRef<Map<number, HTMLDivElement>>(new Map());
   const [containerWidth, setContainerWidth] = useState(900);
-  const [selectedAnnId, setSelectedAnnId] = useState<string | null>(null);
   const [dragKind, setDragKind] = useState<"files" | "tab" | null>(null);
   const [highlightColor, setHighlightColor] = useState("#fde047");
   const [shapeColor, setShapeColor] = useState("#dc2626");
@@ -1211,7 +1284,7 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
           onSetActiveTool("select");
         }
         if (selectedAnnId) {
-          setSelectedAnnId(null);
+          onSelectAnn(null);
         }
         return;
       }
@@ -1221,13 +1294,13 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
         if (owner) {
           e.preventDefault();
           onDeleteAnnotation(owner.id, selectedAnnId);
-          setSelectedAnnId(null);
+          onSelectAnn(null);
         }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [selectedAnnId, pages, onDeleteAnnotation, activeTool, onSetActiveTool]);
+  }, [selectedAnnId, pages, onDeleteAnnotation, onSelectAnn, activeTool, onSetActiveTool]);
 
   const computePageDisplayWidth = (page: PageRef) => {
     const eff = getEffectivePageSize(page);
@@ -1284,6 +1357,16 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
             >
               <MousePointer2 className="w-3.5 h-3.5 shrink-0" />
               <span>Select</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onPasteOntoPage}
+              title="Paste text, image, or copied markup onto current page (⌘V)"
+              className="h-8 px-2.5 flex items-center gap-1.5 border bg-[#f6f1e8] hover:bg-[#ede6d9] border-[#cfc4b3] text-[#1c1915] text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer"
+            >
+              <ClipboardPaste className="w-3.5 h-3.5 shrink-0 text-[#0c1f33]" />
+              <span>Paste</span>
             </button>
 
             {/* Draw & Highlight */}
@@ -1671,10 +1754,11 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
               shapeFilled={shapeFilled}
               shapeStrokeWidth={shapeStrokeWidth}
               selectedAnnId={selectedAnnId}
-              onSelectAnn={setSelectedAnnId}
+              onSelectAnn={onSelectAnn}
               onAddAnnotation={onAddAnnotation}
               onUpdateAnnotation={onUpdateAnnotation}
               onDeleteAnnotation={onDeleteAnnotation}
+              onCopyAnnotation={onCopyAnnotation}
               onOpenStampModal={onOpenStampModal}
               registerPageEl={registerPageEl}
             />

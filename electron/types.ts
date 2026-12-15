@@ -266,9 +266,19 @@ export interface PrintWindowOptions {
   duplex?: PrintDuplexMode;
 }
 
+export interface ClipboardPayload {
+  text: string;
+  imageDataUrl?: string;
+  imageWidth?: number;
+  imageHeight?: number;
+}
+
 export interface ClearPdfBridge {
   signalRendererReady: () => void;
   readClipboardText: () => Promise<string>;
+  readClipboardPayload: () => Promise<ClipboardPayload>;
+  writeClipboardText: (text: string) => Promise<void>;
+  pasteNative: () => Promise<void>;
   openNewWindow: (initialFile?: OpenFileResult) => Promise<void>;
   closeCurrentWindow: () => void;
   getPathForFile: (file: File) => string;

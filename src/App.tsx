@@ -21,6 +21,14 @@ import { shouldAttachDocumentBytes } from "../electron/aiTools";
 import { AiCommandBar, type AiBarFeedEntry } from "./components/AiCommandBar";
 import { AiSettingsModal } from "./components/AiSettingsModal";
 import { ContinuousViewer } from "./components/ContinuousViewer";
+import {
+  type ClipboardSnapshotPayload,
+  type CopiedAnnotationEntry,
+  cloneAnnotationForPaste,
+  getClipboardFingerprint,
+  resolveExternalClipboardAction,
+  shouldPasteInternalAnnotation,
+} from "./lib/clipboardHelper";
 import { EmailDraftModal, type EmailDraftInitialValues } from "./components/EmailDraftModal";
 import { EncompassDrawer } from "./components/EncompassDrawer";
 import { OutlookDrawer } from "./components/OutlookDrawer";
@@ -1711,6 +1719,209 @@ export function App() {
     }
   }, [selectedPageIds, pages, sources, flattenOnSave, documentName, notify]);
 
+  // Annotation mutations
+  const handleAddAnnotation = useCallback(
+    (pageId: string, ann: PageAnnotation) => {
+      const nextPages = pages.map((p) =>
+        p.id === pageId ? { ...p, annotations: [...p.annotations, ann] } : p
+      );
+      commitSnapshot(nextPages);
+    },
+    [pages, commitSnapshot]
+  );
+
+  const handleUpdateAnnotation = useCallback(
+    (pageId: string, annId: string, patch: Partial<PageAnnotation>) => {
+      // Live update without flooding undo stack for every drag pixel
+      updateActiveTab((tab) => ({
+        ...tab,
+        pages: tab.pages.map((p) =>
+          p.id === pageId
+            ? {
+                ...p,
+                annotations: p.annotations.map((a) => (a.id === annId ? { ...a, ...patch } : a)),
+              }
+            : p
+        ),
+        isDirty: true,
+      }));
+    },
+    [updateActiveTab]
+  );
+
+  const handleDeleteAnnotation = useCallback(
+    (pageId: string, annId: string) => {
+      const nextPages = pages.map((p) =>
+        p.id === pageId
+          ? { ...p, annotations: p.annotations.filter((a) => a.id !== annId) }
+          : p
+      );
+      setSelectedAnnId((prev) => (prev === annId ? null : prev));
+      commitSnapshot(nextPages);
+    },
+    [pages, commitSnapshot]
+  );
+
+  const [selectedAnnId, setSelectedAnnId] = useState<string | null>(null);
+  const copiedAnnotationRef = useRef<CopiedAnnotationEntry | null>(null);
+
+  useEffect(() => {
+    setSelectedAnnId(null);
+  }, [activeTabId]);
+
+  const readOsClipboardPayload = useCallback(async (): Promise<ClipboardSnapshotPayload> => {
+    try {
+      if (window.clearPdf?.readClipboardPayload) {
+        return await window.clearPdf.readClipboardPayload();
+      }
+      if (navigator.clipboard?.readText) {
+        const text = await navigator.clipboard.readText();
+        return { text };
+      }
+    } catch {
+      // Clipboard read may fail in restricted browser contexts
+    }
+    return { text: "" };
+  }, []);
+
+  const handleCopyAnnotation = useCallback(
+    async (pageId: string, ann: PageAnnotation) => {
+      const osPayload = await readOsClipboardPayload();
+      let osFingerprintAtCopy = getClipboardFingerprint(osPayload);
+
+      if (ann.text && ann.text.trim().length > 0) {
+        try {
+          if (window.clearPdf?.writeClipboardText) {
+            await window.clearPdf.writeClipboardText(ann.text);
+          } else if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(ann.text);
+          }
+          osFingerprintAtCopy = getClipboardFingerprint({ text: ann.text });
+        } catch {
+          // Non-fatal if OS clipboard write is unavailable
+        }
+      }
+
+      copiedAnnotationRef.current = {
+        annotation: { ...ann },
+        sourcePageId: pageId,
+        osFingerprintAtCopy,
+      };
+      const label =
+        ann.kind === "signature"
+          ? "signature"
+          : ann.kind === "text"
+            ? "text box"
+            : ann.kind;
+      notify(`Copied ${label} — press ⌘V to paste onto any page.`);
+    },
+    [readOsClipboardPayload, notify]
+  );
+
+  const handleCopySmart = useCallback(async () => {
+    const activeEl = document.activeElement;
+    if (
+      activeEl instanceof HTMLElement &&
+      (activeEl.tagName === "INPUT" ||
+        activeEl.tagName === "TEXTAREA" ||
+        activeEl.tagName === "SELECT" ||
+        activeEl.isContentEditable)
+    ) {
+      return;
+    }
+
+    const selText = window.getSelection()?.toString() ?? "";
+    if (selText.trim().length > 0) {
+      try {
+        if (window.clearPdf?.writeClipboardText) {
+          await window.clearPdf.writeClipboardText(selText);
+        } else if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(selText);
+        }
+      } catch {
+        // Electron webContents.copy() also writes selection cleanly
+      }
+      copiedAnnotationRef.current = null;
+      notify(`Copied selected text (${selText.trim().length} chars) — press ⌘V to paste.`);
+      return;
+    }
+
+    if (selectedAnnId) {
+      for (const p of pages) {
+        const match = p.annotations.find((a) => a.id === selectedAnnId);
+        if (match) {
+          await handleCopyAnnotation(p.id, match);
+          return;
+        }
+      }
+    }
+  }, [selectedAnnId, pages, handleCopyAnnotation, notify]);
+
+  const handlePasteSmart = useCallback(
+    async (forceOntoPage = false) => {
+      const activeEl = document.activeElement;
+      const isEditable =
+        activeEl instanceof HTMLElement &&
+        (activeEl.tagName === "INPUT" ||
+          activeEl.tagName === "TEXTAREA" ||
+          activeEl.tagName === "SELECT" ||
+          activeEl.isContentEditable);
+
+      if (!forceOntoPage && isEditable) {
+        await window.clearPdf?.pasteNative?.();
+        return;
+      }
+
+      if (pages.length === 0) {
+        notify("Open a PDF first before pasting onto a page.", true);
+        return;
+      }
+
+      const targetIdx = Math.max(0, Math.min(currentPage - 1, pages.length - 1));
+      const targetPage = pages[targetIdx];
+      if (!targetPage) return;
+
+      const osPayload = await readOsClipboardPayload();
+
+      if (shouldPasteInternalAnnotation(copiedAnnotationRef.current, osPayload)) {
+        const entry = copiedAnnotationRef.current!;
+        const samePage = entry.sourcePageId === targetPage.id;
+        const pasted = cloneAnnotationForPaste(entry.annotation, samePage);
+        copiedAnnotationRef.current = {
+          ...entry,
+          annotation: pasted,
+          sourcePageId: targetPage.id,
+        };
+        handleAddAnnotation(targetPage.id, pasted);
+        setSelectedAnnId(pasted.id);
+        setActiveTool("select");
+        notify(`Pasted ${pasted.kind} onto page ${targetIdx + 1} (⌘Z to undo)`);
+        return;
+      }
+
+      copiedAnnotationRef.current = null;
+      const pageRatio =
+        targetPage.rotationDelta % 180 === 90
+          ? { w: targetPage.heightPt, h: targetPage.widthPt }
+          : { w: targetPage.widthPt, h: targetPage.heightPt };
+      const external = resolveExternalClipboardAction(osPayload, pageRatio.w, pageRatio.h);
+      if (!external) {
+        notify("Clipboard is empty — copy text, an image, or a markup first.", true);
+        return;
+      }
+
+      handleAddAnnotation(targetPage.id, external.annotation);
+      setSelectedAnnId(external.annotation.id);
+      setActiveTool("select");
+      notify(
+        external.kind === "text"
+          ? `Pasted text box onto page ${targetIdx + 1} (⌘Z to undo)`
+          : `Pasted image onto page ${targetIdx + 1} (⌘Z to undo)`
+      );
+    },
+    [pages, currentPage, readOsClipboardPayload, handleAddAnnotation, notify]
+  );
+
   // Menu commands from Electron native menu
   useEffect(() => {
     if (!window.clearPdf) return;
@@ -1821,6 +2032,15 @@ export function App() {
         case "ai-settings":
           setShowAiSettingsModal(true);
           break;
+        case "copy-smart":
+          void handleCopySmart();
+          break;
+        case "paste-smart":
+          void handlePasteSmart(false);
+          break;
+        case "paste-onto-page":
+          void handlePasteSmart(true);
+          break;
       }
     });
   }, [
@@ -1833,6 +2053,8 @@ export function App() {
     handlePrint,
     handleUndo,
     handleRedo,
+    handleCopySmart,
+    handlePasteSmart,
     updateActiveTab,
     pages.length,
     currentPage,
@@ -1855,7 +2077,19 @@ export function App() {
         return;
       }
       if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
-      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (!window.clearPdf) {
+        const lower = e.key.toLowerCase();
+        if (lower === "c") {
+          void handleCopySmart();
+          return;
+        }
+        if (lower === "v") {
+          e.preventDefault();
+          void handlePasteSmart(false);
+          return;
+        }
+      }
       const num = parseInt(e.key, 10);
       if (!Number.isNaN(num) && num >= 1 && num <= 9) {
         const target = tabsRef.current[num - 1];
@@ -1867,7 +2101,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleSelectTab, showPageGrid]);
+  }, [handleSelectTab, showPageGrid, handleCopySmart, handlePasteSmart]);
 
   // Thumbnail multi-select
   const handleSelectThumbnail = useCallback(
@@ -1896,48 +2130,6 @@ export function App() {
       }
     },
     [pages, selectedPageIds, updateActiveTab]
-  );
-
-  // Annotation mutations
-  const handleAddAnnotation = useCallback(
-    (pageId: string, ann: PageAnnotation) => {
-      const nextPages = pages.map((p) =>
-        p.id === pageId ? { ...p, annotations: [...p.annotations, ann] } : p
-      );
-      commitSnapshot(nextPages);
-    },
-    [pages, commitSnapshot]
-  );
-
-  const handleUpdateAnnotation = useCallback(
-    (pageId: string, annId: string, patch: Partial<PageAnnotation>) => {
-      // Live update without flooding undo stack for every drag pixel
-      updateActiveTab((tab) => ({
-        ...tab,
-        pages: tab.pages.map((p) =>
-          p.id === pageId
-            ? {
-                ...p,
-                annotations: p.annotations.map((a) => (a.id === annId ? { ...a, ...patch } : a)),
-              }
-            : p
-        ),
-        isDirty: true,
-      }));
-    },
-    [updateActiveTab]
-  );
-
-  const handleDeleteAnnotation = useCallback(
-    (pageId: string, annId: string) => {
-      const nextPages = pages.map((p) =>
-        p.id === pageId
-          ? { ...p, annotations: p.annotations.filter((a) => a.id !== annId) }
-          : p
-      );
-      commitSnapshot(nextPages);
-    },
-    [pages, commitSnapshot]
   );
 
   const convertRawToSource = useCallback(
@@ -2536,6 +2728,14 @@ export function App() {
               onAddAnnotation={handleAddAnnotation}
               onUpdateAnnotation={handleUpdateAnnotation}
               onDeleteAnnotation={handleDeleteAnnotation}
+              selectedAnnId={selectedAnnId}
+              onSelectAnn={setSelectedAnnId}
+              onCopyAnnotation={(pageId, ann) => {
+                void handleCopyAnnotation(pageId, ann);
+              }}
+              onPasteOntoPage={() => {
+                void handlePasteSmart(true);
+              }}
               onOpenFile={handleOpenDialog}
               onOpenEncompass={() => {
                 setEncompassTab("browse");

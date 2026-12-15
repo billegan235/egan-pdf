@@ -395,8 +395,23 @@ function buildAppMenu(): void {
         },
         { type: "separator" },
         { role: "cut" },
-        { role: "copy" },
-        { role: "paste" },
+        {
+          label: "Copy",
+          accelerator: "CmdOrCtrl+C",
+          click: (_menuItem, browserWindow) => {
+            const targetWin =
+              browserWindow instanceof BrowserWindow
+                ? browserWindow
+                : BrowserWindow.getFocusedWindow();
+            targetWin?.webContents.copy();
+            sendMenuCommand("copy-smart");
+          },
+        },
+        {
+          label: "Paste",
+          accelerator: "CmdOrCtrl+V",
+          click: () => sendMenuCommand("paste-smart"),
+        },
         { role: "selectAll" },
       ],
     },
@@ -580,8 +595,14 @@ function createWindow(initialFile?: OpenFileResult): BrowserWindow {
         { type: "separator" },
         { role: "selectAll", enabled: params.editFlags.canSelectAll }
       );
-    } else if (params.selectionText && params.selectionText.trim()) {
-      items.push({ role: "copy" });
+    } else {
+      if (params.selectionText && params.selectionText.trim()) {
+        items.push({ role: "copy" });
+      }
+      items.push({
+        label: "Paste onto Page",
+        click: () => sendMenuCommand("paste-onto-page"),
+      });
     }
     if (items.length > 0) {
       Menu.buildFromTemplate(items).popup({ window: win });
@@ -765,6 +786,30 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle("clipboard:read-text", () => clipboard.readText());
+
+  ipcMain.handle("clipboard:read-payload", () => {
+    const text = clipboard.readText();
+    const img = clipboard.readImage();
+    if (img && !img.isEmpty()) {
+      const size = img.getSize();
+      return {
+        text,
+        imageDataUrl: img.toDataURL(),
+        imageWidth: size.width,
+        imageHeight: size.height,
+      };
+    }
+    return { text };
+  });
+
+  ipcMain.handle("clipboard:write-text", (_event, text: string) => {
+    clipboard.writeText(typeof text === "string" ? text : "");
+  });
+
+  ipcMain.handle("clipboard:paste-native", (event) => {
+    const targetWin = BrowserWindow.fromWebContents(event.sender);
+    targetWin?.webContents.paste();
+  });
 
   ipcMain.handle("window:open-new", (_event, initialFile?: OpenFileResult) => {
     createWindow(initialFile);
