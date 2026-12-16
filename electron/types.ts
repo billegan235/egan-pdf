@@ -200,6 +200,16 @@ export interface AiActionCall {
   args: Record<string, unknown>;
 }
 
+export interface AiEfolderClassificationResult {
+  ok: boolean;
+  matched?: boolean;
+  documentId?: string;
+  documentTitle?: string;
+  confidence?: number;
+  model?: string;
+  skippedReason?: string;
+}
+
 export interface AiDocumentContext {
   hasDocument: boolean;
   documentName: string;
@@ -393,6 +403,12 @@ export interface ClearPdfBridge {
       question: string;
       pageNumbers?: number[];
     }) => Promise<{ ok: boolean; answer?: string; error?: string }>;
+    classifyEfolder: (payload: {
+      documentName: string;
+      textPreview?: string;
+      pdfBytes?: Uint8Array;
+      documents: EncompassDocument[];
+    }) => Promise<AiEfolderClassificationResult>;
     searchLocalFiles: (query: string) => Promise<{
       ok: boolean;
       matches: AiLocalFileMatch[];

@@ -16,12 +16,21 @@ import {
 import { formatGeminiError, loadGenAiModule } from "./genAiLoader";
 import { isRealPathWithinApprovedFolders, searchLocalFilesWithAi } from "./localFileFinder";
 import { searchOutlookAttachments } from "./outlookClient";
+import {
+  GEMINI_DECISION_FALLBACK_MODEL,
+  GEMINI_DECISION_MODEL,
+  buildEfolderChoiceCriteria,
+  interpretEfolderChoiceAnswer,
+  isDecisionModelNotFoundError,
+  type EfolderCandidateDoc,
+} from "./decisionLogic";
 import type {
   AiActionCall,
   AiAuditResult,
   AiCommandMessage,
   AiCommandResponse,
   AiDocumentContext,
+  AiEfolderClassificationResult,
   AiLocalFileMatch,
   OutlookAttachmentItem,
 } from "./types";
@@ -461,5 +470,104 @@ export async function draftEmailWithAi(payload: {
     };
   } catch (err) {
     return { ok: false, error: formatGeminiError(err) };
+  }
+}
+
+const MAX_DECISION_PDF_BYTES = 10 * 1024 * 1024;
+const DECISION_TIMEOUT_MS = 8_000;
+
+export async function classifyDocumentForEfolder(payload: {
+  documentName: string;
+  textPreview?: string;
+  pdfBytes?: Uint8Array;
+  documents: EfolderCandidateDoc[];
+}): Promise<AiEfolderClassificationResult> {
+  const apiKey = loadStoredGeminiApiKey();
+  if (!apiKey) {
+    return { ok: false, skippedReason: "not_configured" };
+  }
+
+  const built = buildEfolderChoiceCriteria(payload.documents);
+  if (!built) {
+    return { ok: false, skippedReason: "no_placeholders" };
+  }
+
+  try {
+    const { GoogleGenAI } = await loadGenAiModule();
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: { apiVersion: "v1beta" },
+    });
+
+    const trimmedPreview = (payload.textPreview || "").trim().slice(0, 6_000);
+    const contextText = [
+      `Filename: ${(payload.documentName || "document.pdf").trim()}`,
+      trimmedPreview
+        ? `Extracted document text preview:\n${trimmedPreview}`
+        : "No embedded text extracted; inspect the attached PDF pages if included.",
+    ].join("\n\n");
+
+    const input: Array<
+      | { type: "text"; text: string }
+      | { type: "document"; data: string; mime_type: "application/pdf" }
+    > = [{ type: "text", text: contextText }];
+
+    if (
+      payload.pdfBytes &&
+      payload.pdfBytes.byteLength > 0 &&
+      payload.pdfBytes.byteLength <= MAX_DECISION_PDF_BYTES
+    ) {
+      input.push({
+        type: "document",
+        data: Buffer.from(payload.pdfBytes).toString("base64"),
+        mime_type: "application/pdf",
+      });
+    }
+
+    const instructions =
+      "Select the single best matching Encompass mortgage eFolder document placeholder for this PDF based on its content and filename. Choose __none__ if no listed placeholder is a clear match.";
+
+    const runWithModel = async (model: string) =>
+      Promise.race([
+        ai.decisions.create({
+          model,
+          input,
+          questions: {
+            efolder_bucket: {
+              type: "choice",
+              instructions,
+              criteria: built.criteria,
+            },
+          },
+        }),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error("Decision request timed out.")), DECISION_TIMEOUT_MS)
+        ),
+      ]);
+
+    let modelUsed = GEMINI_DECISION_MODEL;
+    let response;
+    try {
+      response = await runWithModel(GEMINI_DECISION_MODEL);
+    } catch (err) {
+      if (!isDecisionModelNotFoundError(err)) throw err;
+      modelUsed = GEMINI_DECISION_FALLBACK_MODEL;
+      response = await runWithModel(GEMINI_DECISION_FALLBACK_MODEL);
+    }
+
+    const interpreted = interpretEfolderChoiceAnswer(
+      response.answers?.efolder_bucket,
+      built.keyToDoc
+    );
+    return {
+      ok: true,
+      matched: interpreted.matched,
+      documentId: interpreted.documentId,
+      documentTitle: interpreted.documentTitle,
+      confidence: interpreted.confidence,
+      model: modelUsed,
+    };
+  } catch {
+    return { ok: false, skippedReason: "error" };
   }
 }

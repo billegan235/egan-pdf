@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Building2,
   CheckCircle2,
   Loader2,
   Search,
+  Sparkles,
   Upload,
   X,
 } from "lucide-react";
@@ -22,6 +23,7 @@ interface SaveToEfolderModalProps {
   lastSelectedLoan: EncompassLoanSummary | null;
   pendingCompressedUploadBytes?: Uint8Array | null;
   onBuildUploadBytes: (compressUnder10Mb: boolean) => Promise<Uint8Array>;
+  onBuildClassificationInput?: () => Promise<{ textPreview: string; pdfBytes?: Uint8Array }>;
   onSelectLoanHistory: (loan: EncompassLoanSummary) => void;
   onStatusChange: (connected: boolean) => void;
   onOpenSettings: () => void;
@@ -41,6 +43,7 @@ export const SaveToEfolderModal: React.FC<SaveToEfolderModalProps> = ({
   lastSelectedLoan,
   pendingCompressedUploadBytes,
   onBuildUploadBytes,
+  onBuildClassificationInput,
   onSelectLoanHistory,
   onStatusChange,
   onOpenSettings,
@@ -80,6 +83,15 @@ export const SaveToEfolderModal: React.FC<SaveToEfolderModalProps> = ({
   );
   const [compressBeforeUpload, setCompressBeforeUpload] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [classifying, setClassifying] = useState(false);
+  const [autoMatch, setAutoMatch] = useState<{
+    documentId: string;
+    documentTitle: string;
+    confidence: number;
+  } | null>(null);
+  const [autoHint, setAutoHint] = useState<string | null>(null);
+  const userTouchedDestRef = useRef(false);
+  const classifySeqRef = useRef(0);
   const [uploadResult, setUploadResult] = useState<{
     ok: boolean;
     locked?: boolean;
@@ -111,6 +123,52 @@ export const SaveToEfolderModal: React.FC<SaveToEfolderModalProps> = ({
     }
   };
 
+  const runAutoClassify = async (
+    docs: EncompassDocument[],
+    loanGuid: string,
+    force = false
+  ) => {
+    if (!window.clearPdf?.ai?.classifyEfolder || docs.length === 0) return;
+    if (!force && activeLoan?.loanGuid === loanGuid && activeLoan.documentId) return;
+    if (!force && userTouchedDestRef.current) return;
+
+    const seq = ++classifySeqRef.current;
+    setClassifying(true);
+    setAutoHint(null);
+    if (force) setAutoMatch(null);
+    try {
+      const input: { textPreview: string; pdfBytes?: Uint8Array } = onBuildClassificationInput
+        ? await onBuildClassificationInput().catch(() => ({ textPreview: "" }))
+        : { textPreview: "" };
+      const res = await window.clearPdf.ai.classifyEfolder({
+        documentName,
+        textPreview: input.textPreview,
+        pdfBytes: input.pdfBytes,
+        documents: docs,
+      });
+      if (classifySeqRef.current !== seq) return;
+      if (res.ok && res.matched && res.documentId) {
+        if (force || !userTouchedDestRef.current) {
+          setDestMode("existing");
+          setTargetDocId(res.documentId);
+          setAutoMatch({
+            documentId: res.documentId,
+            documentTitle: res.documentTitle || "Document Placeholder",
+            confidence: res.confidence || 0,
+          });
+        }
+      } else if (force) {
+        setAutoHint("No high-confidence placeholder match — pick a bucket manually.");
+      }
+    } catch {
+      // Fail open silently
+    } finally {
+      if (classifySeqRef.current === seq) {
+        setClassifying(false);
+      }
+    }
+  };
+
   const loadLoanEfolder = async (loanGuid: string) => {
     if (!window.clearPdf) return;
     setLoadingDocs(true);
@@ -128,6 +186,7 @@ export const SaveToEfolderModal: React.FC<SaveToEfolderModalProps> = ({
         ) {
           setTargetDocId(res.documents[0].id);
         }
+        void runAutoClassify(res.documents, loanGuid, false);
       }
     } finally {
       setLoadingDocs(false);
@@ -172,6 +231,11 @@ export const SaveToEfolderModal: React.FC<SaveToEfolderModalProps> = ({
   };
 
   const handlePickLoan = (loan: EncompassLoanSummary) => {
+    classifySeqRef.current += 1;
+    userTouchedDestRef.current = false;
+    setAutoMatch(null);
+    setAutoHint(null);
+    setClassifying(false);
     setSelectedLoan(loan);
     onSelectLoanHistory(loan);
     setPickingLoan(false);
@@ -186,10 +250,16 @@ export const SaveToEfolderModal: React.FC<SaveToEfolderModalProps> = ({
   };
 
   const handleDestModeChange = (mode: EfolderDestMode) => {
+    userTouchedDestRef.current = true;
     setDestMode(mode);
     if (mode === "existing" && !targetDocId && documents.length > 0) {
       setTargetDocId(documents[0].id);
     }
+  };
+
+  const handleManualTargetDocChange = (id: string) => {
+    userTouchedDestRef.current = true;
+    setTargetDocId(id);
   };
 
   const executeUpload = async (forceUnassigned = false) => {
@@ -466,6 +536,48 @@ export const SaveToEfolderModal: React.FC<SaveToEfolderModalProps> = ({
                     </div>
                   </div>
 
+                  {(classifying || autoMatch || autoHint || documents.length > 0) && (
+                    <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-[#f6f1e8] border border-[#cfc4b3] text-[11px]">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {classifying ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#a67c3d] shrink-0" />
+                            <span className="text-[#6b6459] truncate">
+                              Gemini Decision 2 checking eFolder placeholders…
+                            </span>
+                          </>
+                        ) : autoMatch ? (
+                          <>
+                            <Sparkles className="w-3.5 h-3.5 text-[#2f5d50] shrink-0" />
+                            <span className="text-[#2f5d50] font-medium truncate">
+                              Auto-matched to &ldquo;{autoMatch.documentTitle}&rdquo; (
+                              {Math.round(autoMatch.confidence * 100)}%)
+                            </span>
+                          </>
+                        ) : autoHint ? (
+                          <span className="text-[#6b6459] truncate">{autoHint}</span>
+                        ) : (
+                          <>
+                            <Sparkles className="w-3.5 h-3.5 text-[#a67c3d] shrink-0" />
+                            <span className="text-[#6b6459] truncate">
+                              Let Gemini Decision 2 suggest the matching bucket
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      {documents.length > 0 && selectedLoan && (
+                        <button
+                          type="button"
+                          disabled={classifying || loadingDocs}
+                          onClick={() => void runAutoClassify(documents, selectedLoan.loanGuid, true)}
+                          className="shrink-0 px-2 py-0.5 bg-[#fffaf3] hover:bg-[#ede6d9] disabled:opacity-45 border border-[#cfc4b3] text-[#0c1f33] font-medium cursor-pointer"
+                        >
+                          {autoMatch ? "Re-check" : "Auto-Pick Bucket"}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
                   <EfolderDestinationPicker
                     documents={documents}
                     loadingDocuments={loadingDocs}
@@ -473,7 +585,7 @@ export const SaveToEfolderModal: React.FC<SaveToEfolderModalProps> = ({
                     targetDocId={targetDocId}
                     newDocName={newDocName}
                     onChangeDestMode={handleDestModeChange}
-                    onChangeTargetDocId={setTargetDocId}
+                    onChangeTargetDocId={handleManualTargetDocChange}
                     onChangeNewDocName={setNewDocName}
                   />
 

@@ -6,6 +6,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, session, shell, s
 import { AiLiveSessionManager } from "./aiLiveSession";
 import {
   analyzeDocumentWithAi,
+  classifyDocumentForEfolder,
   draftEmailWithAi,
   runAiCommand,
   runSignatureAudit,
@@ -1371,6 +1372,25 @@ function registerIpcHandlers(): void {
         pageNumbers?: number[];
       }
     ) => analyzeDocumentWithAi(payload)
+  );
+
+  ipcMain.handle(
+    "ai:classify-efolder",
+    async (
+      _event,
+      payload: {
+        documentName: string;
+        textPreview?: string;
+        pdfBytes?: Uint8Array;
+        documents: Array<{
+          id: string;
+          title: string;
+          applicationName?: string;
+          status?: string;
+          attachmentCount?: number;
+        }>;
+      }
+    ) => classifyDocumentForEfolder(payload)
   );
 
   ipcMain.handle("ai:search-local-files", async (_event, query: string) =>

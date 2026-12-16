@@ -154,6 +154,12 @@ const bridge: ClearPdfBridge = {
       question: string;
       pageNumbers?: number[];
     }) => ipcRenderer.invoke("ai:analyze-document", payload),
+    classifyEfolder: (payload: {
+      documentName: string;
+      textPreview?: string;
+      pdfBytes?: Uint8Array;
+      documents: unknown[];
+    }) => ipcRenderer.invoke("ai:classify-efolder", payload),
     searchLocalFiles: (query: string) => ipcRenderer.invoke("ai:search-local-files", query),
     checkMicPermission: () => ipcRenderer.invoke("ai:check-mic-permission"),
     liveStart: (docContext: AiDocumentContext) => ipcRenderer.invoke("ai:live-start", docContext),

@@ -2968,6 +2968,29 @@ export function App() {
           lastSelectedLoan={lastEncompassLoan}
           pendingCompressedUploadBytes={pendingCompressedUploadBytes}
           onBuildUploadBytes={buildEncompassUploadBytes}
+          onBuildClassificationInput={async () => {
+            let textPreview = "";
+            try {
+              textPreview = await Promise.race([
+                extractDocumentTextForAi(sources, pages, 1, 6_000),
+                new Promise<string>((resolve) => window.setTimeout(() => resolve(""), 1500)),
+              ]);
+            } catch {
+              textPreview = "";
+            }
+            if (textPreview.trim().length >= 250) {
+              return { textPreview };
+            }
+            try {
+              const bytes = pendingCompressedUploadBytes ?? (await buildEncompassUploadBytes(false));
+              if (bytes && bytes.byteLength > 0 && bytes.byteLength <= 10 * 1024 * 1024) {
+                return { textPreview, pdfBytes: bytes };
+              }
+            } catch {
+              // Fall back to text-only input cleanly
+            }
+            return { textPreview };
+          }}
           onSelectLoanHistory={(loan) => setLastEncompassLoan(loan)}
           onStatusChange={setEncompassConnected}
           onOpenSettings={() => {
