@@ -25,6 +25,9 @@ const bridge: ClearPdfBridge = {
   readClipboardPayload: () => ipcRenderer.invoke("clipboard:read-payload"),
   writeClipboardText: (text: string) => ipcRenderer.invoke("clipboard:write-text", text),
   pasteNative: () => ipcRenderer.invoke("clipboard:paste-native"),
+  setClipboardContextState: (state: { canCopy: boolean; canCut: boolean }) => {
+    ipcRenderer.send("clipboard:set-context-state", state);
+  },
 
   openNewWindow: (initialFile?: OpenFileResult) => ipcRenderer.invoke("window:open-new", initialFile),
 

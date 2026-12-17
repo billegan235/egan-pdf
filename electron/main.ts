@@ -78,6 +78,7 @@ interface WindowEntry {
 }
 
 const windows = new Map<number, WindowEntry>();
+const windowCopyCutState = new Map<number, { canCopy: boolean; canCut: boolean }>();
 let lastFocusedWindowId: number | null = null;
 const startupPendingPaths: string[] = [];
 
@@ -401,7 +402,18 @@ function buildAppMenu(): void {
           click: () => sendMenuCommand("redo"),
         },
         { type: "separator" },
-        { role: "cut" },
+        {
+          label: "Cut",
+          accelerator: "CmdOrCtrl+X",
+          click: (_menuItem, browserWindow) => {
+            const targetWin =
+              browserWindow instanceof BrowserWindow
+                ? browserWindow
+                : BrowserWindow.getFocusedWindow();
+            targetWin?.webContents.cut();
+            sendMenuCommand("cut-smart");
+          },
+        },
         {
           label: "Copy",
           accelerator: "CmdOrCtrl+C",
@@ -603,13 +615,34 @@ function createWindow(initialFile?: OpenFileResult): BrowserWindow {
         { role: "selectAll", enabled: params.editFlags.canSelectAll }
       );
     } else {
-      if (params.selectionText && params.selectionText.trim()) {
-        items.push({ role: "copy" });
-      }
-      items.push({
-        label: "Paste onto Page",
-        click: () => sendMenuCommand("paste-onto-page"),
-      });
+      const hasSelection = Boolean(params.selectionText && params.selectionText.trim());
+      const ctxState = windowCopyCutState.get(winId) ?? { canCopy: false, canCut: false };
+      items.push(
+        {
+          label: "Cut",
+          enabled: ctxState.canCut,
+          click: () => {
+            win.webContents.cut();
+            sendMenuCommand("cut-smart");
+          },
+        },
+        {
+          label: "Copy",
+          enabled: hasSelection || ctxState.canCopy,
+          click: () => {
+            if (hasSelection) {
+              clipboard.writeText(params.selectionText);
+            }
+            win.webContents.copy();
+            sendMenuCommand("copy-smart");
+          },
+        },
+        { type: "separator" },
+        {
+          label: "Paste onto Page",
+          click: () => sendMenuCommand("paste-onto-page"),
+        }
+      );
     }
     if (items.length > 0) {
       Menu.buildFromTemplate(items).popup({ window: win });
@@ -639,6 +672,7 @@ function createWindow(initialFile?: OpenFileResult): BrowserWindow {
   win.on("closed", () => {
     void aiLiveManager.stop(winId);
     windows.delete(winId);
+    windowCopyCutState.delete(winId);
     if (lastFocusedWindowId === winId) {
       const remaining = Array.from(windows.keys());
       lastFocusedWindowId = remaining.length > 0 ? remaining[remaining.length - 1] : null;
@@ -817,6 +851,18 @@ function registerIpcHandlers(): void {
     const targetWin = BrowserWindow.fromWebContents(event.sender);
     targetWin?.webContents.paste();
   });
+
+  ipcMain.on(
+    "clipboard:set-context-state",
+    (event, state: { canCopy?: boolean; canCut?: boolean }) => {
+      const win = BrowserWindow.fromWebContents(event.sender);
+      if (!win) return;
+      windowCopyCutState.set(win.id, {
+        canCopy: Boolean(state?.canCopy),
+        canCut: Boolean(state?.canCut),
+      });
+    }
+  );
 
   ipcMain.handle("window:open-new", (_event, initialFile?: OpenFileResult) => {
     createWindow(initialFile);

@@ -39,7 +39,7 @@ jobs:
   build-mac:
     needs: [prepare-release]
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -49,55 +49,98 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run typecheck
+      - run: npm run build
+      - name: Install Linux macOS packaging tools (hfsprogs, libdmg-hfsplus, rcodesign)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zip hfsprogs build-essential cmake zlib1g-dev libssl-dev
+          sudo modprobe hfsplus || true
+          git clone --depth 1 https://github.com/fanquake/libdmg-hfsplus.git /tmp/libdmg-hfsplus
+          cmake -S /tmp/libdmg-hfsplus -B /tmp/libdmg-build -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          cmake --build /tmp/libdmg-build --target dmg -j
+          sudo cp /tmp/libdmg-build/dmg/dmg /usr/local/bin/dmg
+          curl -fsSL "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz" -o /tmp/rcodesign.tar.gz
+          tar -xzf /tmp/rcodesign.tar.gz -C /tmp
+          sudo cp /tmp/apple-codesign-0.29.0-x86_64-unknown-linux-musl/rcodesign /usr/local/bin/rcodesign
+          rcodesign --version
+      - name: Build unpackaged macOS arm64 bundle
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          rm -rf release
+          npx electron-builder --mac dir --arm64 --publish never -c.mac.identity=null
+      - name: Sign macOS app bundle with rcodesign
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: |
+          APP_PATH="release/mac-arm64/Egan PDF.app"
+          if [ -n "${CSC_LINK:-}" ]; then
+            echo "$CSC_LINK" | base64 --decode > /tmp/cert.p12
+            rcodesign sign --p12-file /tmp/cert.p12 --p12-password "${CSC_KEY_PASSWORD:-}" --code-signature-flags runtime "$APP_PATH"
+            rm -f /tmp/cert.p12
+          else
+            rcodesign sign "$APP_PATH"
+          fi
+      - name: Package macOS ZIP, DMG, and latest-mac.yml
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          ZIP_NAME="Egan-PDF-${VERSION}-arm64-mac.zip"
+          DMG_NAME="Egan-PDF-${VERSION}-arm64.dmg"
+          (cd release/mac-arm64 && zip -ry "../../release/${ZIP_NAME}" "Egan PDF.app")
+
+          APP_MB="$(du -sm "release/mac-arm64/Egan PDF.app" | awk '{print $1}')"
+          IMG_MB="$((APP_MB + 80))"
+          dd if=/dev/zero of=/tmp/raw.hfs bs=1M count="$IMG_MB" status=none
+          mkfs.hfsplus -v "Egan PDF" /tmp/raw.hfs
+          sudo mkdir -p /mnt/dmg
+          sudo mount -t hfsplus -o loop /tmp/raw.hfs /mnt/dmg
+          sudo cp -a "release/mac-arm64/Egan PDF.app" /mnt/dmg/
+          sudo ln -s /Applications /mnt/dmg/Applications
+          sync
+          sudo umount /mnt/dmg
+          dmg build /tmp/raw.hfs "release/${DMG_NAME}"
+          rm -f /tmp/raw.hfs
+
+          node -e '
+            const fs = require("fs");
+            const crypto = require("crypto");
+            const version = process.argv[1];
+            const zipName = process.argv[2];
+            const dmgName = process.argv[3];
+            const info = (name) => {
+              const buf = fs.readFileSync("release/" + name);
+              return { url: name, sha512: crypto.createHash("sha512").update(buf).digest("base64"), size: buf.length };
+            };
+            const z = info(zipName);
+            const d = info(dmgName);
+            const yml = [
+              `version: ${version}`,
+              "files:",
+              `  - url: ${z.url}`,
+              `    sha512: ${z.sha512}`,
+              `    size: ${z.size}`,
+              `  - url: ${d.url}`,
+              `    sha512: ${d.sha512}`,
+              `    size: ${d.size}`,
+              `path: ${z.url}`,
+              `sha512: ${z.sha512}`,
+              `releaseDate: '\''${new Date().toISOString()}'\''`,
+              ""
+            ].join("\n");
+            fs.writeFileSync("release/latest-mac.yml", yml, "utf8");
+          ' "$VERSION" "$ZIP_NAME" "$DMG_NAME"
       - if: startsWith(github.ref, 'refs/tags/v')
+        name: Upload macOS release assets to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
         run: |
-          set -o pipefail
-          for attempt in 1 2; do
-            rm -rf release
-            if (
-              if [ -n "$CSC_LINK" ]; then
-                sed -i '' '/^  identity: "-"$/d' electron-builder.yml
-                npm run build && npx electron-builder --mac --arm64 --publish always
-              else
-                npm run publish:mac
-              fi
-            ) 2>&1 | tee /tmp/mac-build.log; then
-              exit 0
-            fi
-            echo "Mac packaging attempt $attempt failed; retrying in 10s..."
-            sleep 10
-          done
-          echo "::error::$(tail -n 12 /tmp/mac-build.log | tr '\n' ' ')"
-          exit 1
-      - if: "!startsWith(github.ref, 'refs/tags/v')"
-        env:
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-        run: |
-          set -o pipefail
-          for attempt in 1 2; do
-            rm -rf release
-            if (
-              if [ -n "$CSC_LINK" ]; then
-                sed -i '' '/^  identity: "-"$/d' electron-builder.yml
-                npm run build && npx electron-builder --mac dmg --arm64 --publish never
-              else
-                npm run dist:mac
-              fi
-            ) 2>&1 | tee /tmp/mac-build.log; then
-              exit 0
-            fi
-            echo "Mac packaging attempt $attempt failed; retrying in 10s..."
-            sleep 10
-          done
-          echo "::error::$(tail -n 12 /tmp/mac-build.log | tr '\n' ' ')"
-          exit 1
-      - name: Verify macOS bundle signature
-        run: codesign --verify --deep --strict --verbose=2 "release/mac-arm64/Egan PDF.app"
+          VERSION="$(node -p "require('./package.json').version")"
+          gh release upload "${GITHUB_REF_NAME}" \
+            "release/Egan-PDF-${VERSION}-arm64.dmg" \
+            "release/Egan-PDF-${VERSION}-arm64-mac.zip" \
+            "release/latest-mac.yml" \
+            --clobber
       - uses: actions/upload-artifact@v4
         with:
           name: Egan-PDF-mac

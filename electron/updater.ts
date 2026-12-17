@@ -1,16 +1,33 @@
 import { app, BrowserWindow, shell } from "electron";
 import { autoUpdater } from "electron-updater";
+import {
+  applyStagedMacUpdate,
+  canSelfUpdateMacApp,
+  downloadAndStageMacUpdate,
+  type StagedMacUpdate,
+} from "./macSelfUpdater";
 import type { UpdateStatus } from "./types";
 import { checkGithubLatestRelease } from "./updaterLogic";
 
 const GITHUB_OWNER = "billegan235";
 const GITHUB_REPO = "egan-pdf";
+const PRODUCT_NAME = "Egan PDF";
+const EXPECTED_BUNDLE_ID = "com.eganfinancial.eganpdf";
 const RELEASES_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases`;
 const FOUR_HOURS_MS = 4 * 60 * 60 * 1000;
 
 let getWindowsFn: () => BrowserWindow[] = () => BrowserWindow.getAllWindows();
 let initialized = false;
 let manualCheckInProgress = false;
+let pendingMacRelease: {
+  version: string;
+  dmgUrl: string;
+  zipUrl: string;
+  manifestUrl?: string;
+} | null = null;
+let stagedMacUpdate: StagedMacUpdate | null = null;
+let macDownloadPromise: Promise<void> | null = null;
+let macUpdateApplied = false;
 
 let currentStatus: UpdateStatus = {
   state: "idle",
@@ -49,6 +66,42 @@ async function checkPlatformDirectRelease(
     platform
   );
   if (res.updateAvailable) {
+    if (platform === "darwin") {
+      if (stagedMacUpdate && stagedMacUpdate.version === res.latestVersion) {
+        setStatus({
+          state: "downloaded",
+          currentVersion,
+          version: res.latestVersion,
+          percent: 100,
+          manualOnly: false,
+          downloadUrl: res.downloadUrl,
+          message: `Egan PDF v${res.latestVersion} is ready to install.`,
+        });
+        return true;
+      }
+
+      const { eligible } = canSelfUpdateMacApp(process.execPath);
+      if (eligible && res.macZipUrl) {
+        pendingMacRelease = {
+          version: res.latestVersion,
+          dmgUrl: res.downloadUrl,
+          zipUrl: res.macZipUrl,
+          manifestUrl: res.macManifestUrl,
+        };
+        setStatus({
+          state: "available",
+          currentVersion,
+          version: res.latestVersion,
+          manualOnly: false,
+          downloadUrl: res.downloadUrl,
+          message: `Egan PDF v${res.latestVersion} is available.`,
+        });
+        void downloadUpdate();
+        return true;
+      }
+      pendingMacRelease = null;
+    }
+
     setStatus({
       state: "available",
       currentVersion,
@@ -146,6 +199,81 @@ export async function downloadUpdate(): Promise<void> {
     return;
   }
   if (!app.isPackaged) return;
+
+  if (process.platform === "darwin" && pendingMacRelease) {
+    if (stagedMacUpdate && stagedMacUpdate.version === pendingMacRelease.version) {
+      setStatus({
+        state: "downloaded",
+        currentVersion: app.getVersion(),
+        version: stagedMacUpdate.version,
+        percent: 100,
+        manualOnly: false,
+        downloadUrl: pendingMacRelease.dmgUrl,
+        message: `Egan PDF v${stagedMacUpdate.version} is ready to install.`,
+      });
+      return;
+    }
+    if (macDownloadPromise) {
+      await macDownloadPromise;
+      return;
+    }
+    const targetRelease = pendingMacRelease;
+    macDownloadPromise = (async () => {
+      try {
+        setStatus({
+          state: "downloading",
+          currentVersion: app.getVersion(),
+          version: targetRelease.version,
+          percent: 0,
+          manualOnly: false,
+          downloadUrl: targetRelease.dmgUrl,
+          message: `Downloading Egan PDF v${targetRelease.version}…`,
+        });
+        const staged = await downloadAndStageMacUpdate({
+          zipUrl: targetRelease.zipUrl,
+          manifestUrl: targetRelease.manifestUrl,
+          expectedBundleId: EXPECTED_BUNDLE_ID,
+          productName: PRODUCT_NAME,
+          version: targetRelease.version,
+          onProgress: (percent) => {
+            setStatus({
+              state: "downloading",
+              currentVersion: app.getVersion(),
+              version: targetRelease.version,
+              percent,
+              manualOnly: false,
+              downloadUrl: targetRelease.dmgUrl,
+              message: `Downloading Egan PDF v${targetRelease.version}…`,
+            });
+          },
+        });
+        stagedMacUpdate = staged;
+        setStatus({
+          state: "downloaded",
+          currentVersion: app.getVersion(),
+          version: staged.version,
+          percent: 100,
+          manualOnly: false,
+          downloadUrl: targetRelease.dmgUrl,
+          message: `Egan PDF v${staged.version} is ready to install.`,
+        });
+      } catch {
+        setStatus({
+          state: "available",
+          currentVersion: app.getVersion(),
+          version: targetRelease.version,
+          manualOnly: true,
+          downloadUrl: targetRelease.dmgUrl,
+          message: "Auto-download failed — click to download the macOS installer.",
+        });
+      } finally {
+        macDownloadPromise = null;
+      }
+    })();
+    await macDownloadPromise;
+    return;
+  }
+
   try {
     setStatus({
       state: "downloading",
@@ -174,9 +302,14 @@ export async function downloadUpdate(): Promise<void> {
 }
 
 export function installUpdate(): void {
-  if (app.isPackaged && currentStatus.state === "downloaded") {
-    autoUpdater.quitAndInstall(false, true);
+  if (!app.isPackaged || currentStatus.state !== "downloaded") return;
+  if (process.platform === "darwin" && stagedMacUpdate && !macUpdateApplied) {
+    macUpdateApplied = true;
+    applyStagedMacUpdate(stagedMacUpdate, { relaunch: true, pid: process.pid });
+    app.quit();
+    return;
   }
+  autoUpdater.quitAndInstall(false, true);
 }
 
 export function initAutoUpdater(
@@ -190,8 +323,15 @@ export function initAutoUpdater(
   if (initialized) return;
   initialized = true;
 
-  autoUpdater.autoDownload = false;
+  autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
+
+  app.on("before-quit", () => {
+    if (process.platform === "darwin" && stagedMacUpdate && !macUpdateApplied) {
+      macUpdateApplied = true;
+      applyStagedMacUpdate(stagedMacUpdate, { relaunch: false, pid: process.pid });
+    }
+  });
 
   autoUpdater.on("checking-for-update", () => {
     setStatus({

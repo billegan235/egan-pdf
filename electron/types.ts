@@ -290,6 +290,7 @@ export interface ClearPdfBridge {
   readClipboardPayload: () => Promise<ClipboardPayload>;
   writeClipboardText: (text: string) => Promise<void>;
   pasteNative: () => Promise<void>;
+  setClipboardContextState: (state: { canCopy: boolean; canCut: boolean }) => void;
   openNewWindow: (initialFile?: OpenFileResult) => Promise<void>;
   closeCurrentWindow: () => void;
   getPathForFile: (file: File) => string;

@@ -20,6 +20,8 @@ export interface GithubReleaseCheckResult {
   releaseNotes?: string;
   latestRepoVersion?: string;
   missingPlatformAsset?: boolean;
+  macZipUrl?: string;
+  macManifestUrl?: string;
 }
 
 /**
@@ -63,6 +65,123 @@ export function pickPlatformReleaseAssetUrl(
     return zip ? zip.browser_download_url : null;
   }
   return null;
+}
+
+/** Returns the macOS zip URL used for in-app self-updates, or null if absent. */
+export function pickPlatformMacZipUrl(assets: GithubAsset[]): string | null {
+  const zip = assets.find(
+    (a) => /\.zip$/i.test(a.name) && /(mac|darwin)/i.test(a.name) && !/blockmap/i.test(a.name)
+  );
+  return zip ? zip.browser_download_url : null;
+}
+
+/** Returns the latest-mac.yml manifest URL if present on a GitHub release. */
+export function pickMacManifestUrl(assets: GithubAsset[]): string | null {
+  const yml = assets.find((a) => /^latest-mac\.yml$/i.test(a.name.trim()));
+  return yml ? yml.browser_download_url : null;
+}
+
+function normalizeAssetName(name: string): string {
+  try {
+    return decodeURIComponent(name.trim()).replace(/[\s+]+/g, "-").toLowerCase();
+  } catch {
+    return name.trim().replace(/[\s+]+/g, "-").toLowerCase();
+  }
+}
+
+/** Parses the SHA-512 base64 digest from latest-mac.yml for a target macOS archive. */
+export function parseSha512FromMacManifest(
+  yamlText: string,
+  expectedFileName?: string
+): string | null {
+  const lines = yamlText.replace(/\r\n/g, "\n").split("\n");
+  const normalizedExpected = expectedFileName ? normalizeAssetName(expectedFileName) : null;
+
+  let currentFileUrl: string | null = null;
+  let currentFileSha: string | null = null;
+  let topPath: string | null = null;
+  let topSha: string | null = null;
+  let inFiles = false;
+
+  const commitFileEntry = (): string | null => {
+    if (
+      normalizedExpected &&
+      currentFileUrl &&
+      currentFileSha &&
+      normalizeAssetName(currentFileUrl) === normalizedExpected
+    ) {
+      return currentFileSha;
+    }
+    return null;
+  };
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+
+    if (/^files:\s*$/i.test(trimmed)) {
+      inFiles = true;
+      currentFileUrl = null;
+      currentFileSha = null;
+      continue;
+    }
+
+    if (inFiles && !rawLine.startsWith(" ") && !rawLine.startsWith("\t") && !trimmed.startsWith("-")) {
+      const matched = commitFileEntry();
+      if (matched) return matched;
+      inFiles = false;
+    }
+
+    if (inFiles) {
+      const urlMatch = trimmed.match(/^-?\s*url:\s*['"]?(.+?)['"]?\s*$/i);
+      if (urlMatch) {
+        const matched = commitFileEntry();
+        if (matched) return matched;
+        currentFileUrl = urlMatch[1];
+        currentFileSha = null;
+        continue;
+      }
+      const shaMatch = trimmed.match(/^sha512:\s*['"]?([A-Za-z0-9+/=]+)['"]?\s*$/i);
+      if (shaMatch) {
+        currentFileSha = shaMatch[1];
+        const matched = commitFileEntry();
+        if (matched) return matched;
+      }
+      continue;
+    }
+
+    const pathMatch = trimmed.match(/^path:\s*['"]?(.+?)['"]?\s*$/i);
+    if (pathMatch) {
+      topPath = pathMatch[1];
+      continue;
+    }
+    const topShaMatch = trimmed.match(/^sha512:\s*['"]?([A-Za-z0-9+/=]+)['"]?\s*$/i);
+    if (topShaMatch) {
+      topSha = topShaMatch[1];
+    }
+  }
+
+  const matchedTail = commitFileEntry();
+  if (matchedTail) return matchedTail;
+
+  if (!normalizedExpected || !topPath || normalizeAssetName(topPath) === normalizedExpected) {
+    return topSha;
+  }
+  return null;
+}
+
+/**
+ * Resolves the outermost `.app` bundle path from `process.execPath`, returning null
+ * if running outside a writable bundle (e.g. inside a read-only DMG volume or AppTranslocation).
+ */
+export function resolveAppBundlePath(execPath: string): string | null {
+  if (!execPath || !execPath.trim()) return null;
+  const normalized = execPath.replace(/\\/g, "/");
+  if (/^\/Volumes\//i.test(normalized) || /\/AppTranslocation\//i.test(normalized)) {
+    return null;
+  }
+  const match = normalized.match(/^(.+?\.app)(?:\/|$)/i);
+  return match ? match[1] : null;
 }
 
 /**
@@ -135,6 +254,7 @@ export function selectLatestReleaseForPlatform(
   const missingPlatformAsset =
     !updateAvailable && compareSemver(newestRepoVersion, bestMatch.version) > 0;
 
+  const assets = bestMatch.release.assets ?? [];
   return {
     updateAvailable,
     latestVersion: bestMatch.version,
@@ -142,6 +262,12 @@ export function selectLatestReleaseForPlatform(
     releaseNotes: bestMatch.release.body,
     latestRepoVersion: newestRepoVersion,
     missingPlatformAsset,
+    ...(platform === "darwin"
+      ? {
+          macZipUrl: pickPlatformMacZipUrl(assets) ?? undefined,
+          macManifestUrl: pickMacManifestUrl(assets) ?? undefined,
+        }
+      : {}),
   };
 }
 

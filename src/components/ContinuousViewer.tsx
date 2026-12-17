@@ -13,6 +13,7 @@ import {
   Minus,
   MousePointer2,
   PenTool,
+  Scissors,
   ShieldCheck,
   Square,
   Stamp,
@@ -56,6 +57,10 @@ const STROKE_OPTIONS = [
   { label: "Med", value: 2.5 },
   { label: "Bold", value: 4.5 },
 ];
+
+const isMacPlatform =
+  typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+const MOD_KEY_LABEL = isMacPlatform ? "⌘" : "Ctrl+";
 
 function hexToRgba(hex: string, alpha: number): string {
   const clean = hex.replace("#", "");
@@ -285,6 +290,7 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
   };
 
   const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
     const isPageSurface =
       e.target === e.currentTarget ||
       Boolean(textLayerRef.current && textLayerRef.current.contains(e.target as Node));
@@ -586,6 +592,11 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
                   stroke="transparent"
                   strokeWidth={14}
                   onMouseDown={(e) => {
+                    if (e.button !== 0) {
+                      e.stopPropagation();
+                      onSelectAnn(ann.id);
+                      return;
+                    }
                     e.stopPropagation();
                     onSelectAnn(ann.id);
                     setDragMove({
@@ -705,6 +716,10 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
             }}
             onMouseDown={(e) => {
               e.stopPropagation();
+              if (e.button !== 0) {
+                onSelectAnn(ann.id);
+                return;
+              }
               if (isEditing) return;
               didDragMoveRef.current = false;
               wasSelectedOnDownRef.current = isSel;
@@ -1037,6 +1052,10 @@ interface ContinuousViewerProps {
   selectedAnnId: string | null;
   onSelectAnn: (id: string | null) => void;
   onCopyAnnotation: (pageId: string, ann: PageAnnotation) => void;
+  canCopySelection?: boolean;
+  canCutSelection?: boolean;
+  onCopySelected?: () => void;
+  onCutSelected?: () => void;
   onPasteOntoPage: () => void;
   onOpenFile: () => void;
   onOpenEncompass: () => void;
@@ -1075,6 +1094,10 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
   selectedAnnId,
   onSelectAnn,
   onCopyAnnotation,
+  canCopySelection = false,
+  canCutSelection = false,
+  onCopySelected,
+  onCutSelected,
   onPasteOntoPage,
   onOpenFile,
   onOpenEncompass,
@@ -1348,7 +1371,7 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
           <div className="flex items-center justify-center gap-2 overflow-x-auto no-scrollbar">
             <button
               onClick={() => onSetActiveTool("select")}
-              title="Select / Move / Scroll (Esc)"
+              title="Select text / move markups / scroll (Esc)"
               className={`h-8 px-2.5 flex items-center gap-1.5 border text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
                 activeTool === "select"
                   ? "bg-[#c4a265] text-[#0c1f33] border-[#a67c3d] font-semibold"
@@ -1359,15 +1382,47 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
               <span>Select</span>
             </button>
 
-            <button
-              type="button"
-              onClick={onPasteOntoPage}
-              title="Paste text, image, or copied markup onto current page (⌘V)"
-              className="h-8 px-2.5 flex items-center gap-1.5 border bg-[#f6f1e8] hover:bg-[#ede6d9] border-[#cfc4b3] text-[#1c1915] text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer"
-            >
-              <ClipboardPaste className="w-3.5 h-3.5 shrink-0 text-[#0c1f33]" />
-              <span>Paste</span>
-            </button>
+            <div className="h-8 flex items-center bg-[#f6f1e8] border border-[#cfc4b3] overflow-hidden divide-x divide-[#cfc4b3] shrink-0">
+              {onCutSelected && (
+                <button
+                  type="button"
+                  disabled={!canCutSelection}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={onCutSelected}
+                  title={`Cut selected markup or text (${MOD_KEY_LABEL}X)`}
+                  className="h-full px-2.5 flex items-center gap-1.5 text-xs font-medium leading-none whitespace-nowrap shrink-0 text-[#1c1915] hover:bg-[#ede6d9] disabled:opacity-45 disabled:pointer-events-none transition cursor-pointer"
+                >
+                  <Scissors className="w-3.5 h-3.5 shrink-0 text-[#0c1f33]" />
+                  <span>Cut</span>
+                </button>
+              )}
+              {onCopySelected && (
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={onCopySelected}
+                  title={`Copy highlighted PDF text or selected markup (${MOD_KEY_LABEL}C)`}
+                  className={`h-full px-2.5 flex items-center gap-1.5 text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
+                    canCopySelection
+                      ? "bg-[#0c1f33] text-[#fffaf3] hover:bg-[#16304a]"
+                      : "text-[#1c1915] hover:bg-[#ede6d9]"
+                  }`}
+                >
+                  <Copy className={`w-3.5 h-3.5 shrink-0 ${canCopySelection ? "text-[#c4a265]" : "text-[#0c1f33]"}`} />
+                  <span>Copy</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={onPasteOntoPage}
+                title={`Paste text, image, or copied markup onto current page (${MOD_KEY_LABEL}V)`}
+                className="h-full px-2.5 flex items-center gap-1.5 text-xs font-medium leading-none whitespace-nowrap shrink-0 text-[#1c1915] hover:bg-[#ede6d9] transition cursor-pointer"
+              >
+                <ClipboardPaste className="w-3.5 h-3.5 shrink-0 text-[#0c1f33]" />
+                <span>Paste</span>
+              </button>
+            </div>
 
             {/* Draw & Highlight */}
             <div className="h-8 flex items-center bg-[#f6f1e8] border border-[#cfc4b3] overflow-hidden divide-x divide-[#cfc4b3] shrink-0">
