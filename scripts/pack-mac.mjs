@@ -16,7 +16,10 @@ if (process.platform === "darwin") {
   }
 }
 
-const args = ["electron-builder", "--mac", "--dir"];
+const withDmg = process.argv.includes("--dmg");
+const args = withDmg
+  ? ["electron-builder", "--mac", "dmg", "zip", "--arm64", "--publish", "never"]
+  : ["electron-builder", "--mac", "--dir"];
 if (resolvedIdentity) {
   console.log(`[pack:mac] Using local Code Signing certificate: "${resolvedIdentity}"`);
   args.push(`-c.mac.identity=${resolvedIdentity}`);

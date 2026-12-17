@@ -1,3 +1,5 @@
+import type { PdfSecurityReport } from "../lib/pdfSecurityScanner";
+
 export type AnnotationKind =
   | "text"
   | "date"
@@ -99,4 +101,7 @@ export interface DocumentTab {
   customZoomScale: number;
   selectedPageIds: Set<string>;
   showThumbnails: boolean;
+  securityReport?: PdfSecurityReport | null;
+  securityApproved?: boolean;
+  securityBannerDismissed?: boolean;
 }

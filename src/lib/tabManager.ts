@@ -1,4 +1,5 @@
 import { nextId } from "./pdfEngine";
+import type { PdfSecurityReport } from "./pdfSecurityScanner";
 import type {
   ActiveLoanContext,
   DocumentTab,
@@ -16,6 +17,9 @@ export function createDocumentTab(params: {
   documentPath: string | null;
   activeLoan: ActiveLoanContext | null;
   isDirty?: boolean;
+  securityReport?: PdfSecurityReport | null;
+  securityApproved?: boolean;
+  securityBannerDismissed?: boolean;
 }): DocumentTab {
   return {
     id: params.id,
@@ -33,6 +37,11 @@ export function createDocumentTab(params: {
     customZoomScale: 1,
     selectedPageIds: new Set(),
     showThumbnails: params.pages.length > 1,
+    ...(params.securityReport !== undefined ? { securityReport: params.securityReport } : {}),
+    ...(params.securityApproved !== undefined ? { securityApproved: params.securityApproved } : {}),
+    ...(params.securityBannerDismissed !== undefined
+      ? { securityBannerDismissed: params.securityBannerDismissed }
+      : {}),
   };
 }
 

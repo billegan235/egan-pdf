@@ -15,6 +15,9 @@ import {
   Printer,
   Redo2,
   Save,
+  Shield,
+  ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Undo2,
   Wand2,
@@ -75,6 +78,8 @@ interface TopBarProps {
   onToggleAiBar: () => void;
   onToggleLiveVoice: () => void;
   onNewWindow?: () => void;
+  safetyState?: "off" | "safe" | "disarmed" | "trusted" | "caution" | "high";
+  onOpenSafetyModal?: () => void;
 }
 
 type ActiveMenu = "recents" | "save" | "tools" | null;
@@ -128,6 +133,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleAiBar,
   onToggleLiveVoice,
   onNewWindow: _onNewWindow,
+  safetyState = "safe",
+  onOpenSafetyModal,
 }) => {
   const [pageInput, setPageInput] = useState(String(currentPage));
   const [openMenu, setOpenMenu] = useState<ActiveMenu>(null);
@@ -565,9 +572,63 @@ export const TopBar: React.FC<TopBarProps> = ({
                 <Inbox className="w-3.5 h-3.5 shrink-0" />
               </button>
             </div>
+
+            {onOpenSafetyModal && (
+              <button
+                onClick={onOpenSafetyModal}
+                title="PDF Safety Shield &amp; Trusted Senders"
+                aria-label="PDF Safety Shield"
+                className={`h-8 px-2 flex items-center gap-1 border text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
+                  safetyState === "high"
+                    ? "bg-[#8f3d32] border-[#c4a265] text-[#fffaf3]"
+                    : safetyState === "caution"
+                      ? "bg-[#a67c3d] border-[#c4a265] text-[#fffaf3]"
+                      : safetyState === "off"
+                        ? "bg-[#16304a] border-[#8c8476]/50 text-[#cfc4b3]"
+                        : "bg-[#16304a] hover:bg-[#1e3f60] border-[#c4a265]/35 text-[#fffaf3]"
+                }`}
+              >
+                {safetyState === "high" || safetyState === "caution" ? (
+                  <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                ) : safetyState === "off" ? (
+                  <Shield className="w-3.5 h-3.5 text-[#8c8476] shrink-0" />
+                ) : (
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#4aa387] shrink-0" />
+                )}
+                <span className="hidden 2xl:inline">
+                  {safetyState === "high"
+                    ? "Risk"
+                    : safetyState === "caution"
+                      ? "Caution"
+                      : safetyState === "disarmed"
+                        ? "Disarmed"
+                        : safetyState === "trusted"
+                          ? "Trusted"
+                          : safetyState === "off"
+                            ? "Shield Off"
+                            : "Safe"}
+                </span>
+              </button>
+            )}
           </div>
         ) : (
-          <div className="w-16 shrink-0" />
+          <div className="flex items-center justify-end w-28 shrink-0">
+            {onOpenSafetyModal && (
+              <button
+                onClick={onOpenSafetyModal}
+                title="PDF Safety Shield &amp; Trusted Senders"
+                aria-label="PDF Safety Shield"
+                className="h-8 px-2 flex items-center gap-1.5 bg-[#16304a] hover:bg-[#1e3f60] border border-[#c4a265]/35 text-[#fffaf3] text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer"
+              >
+                {safetyState === "off" ? (
+                  <Shield className="w-3.5 h-3.5 text-[#8c8476]" />
+                ) : (
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#4aa387]" />
+                )}
+                <span>Shield</span>
+              </button>
+            )}
+          </div>
         )}
       </header>
 
@@ -710,6 +771,22 @@ export const TopBar: React.FC<TopBarProps> = ({
             <Mail className="w-4 h-4 text-[#85602e] shrink-0" />
             <div className="font-semibold text-[#1c1915]">Email PDF…</div>
           </button>
+
+          {onOpenSafetyModal && (
+            <button
+              onClick={() => {
+                setOpenMenu(null);
+                onOpenSafetyModal();
+              }}
+              className="w-full px-3 py-2 hover:bg-[#ede6d9] flex items-start gap-2.5 text-left cursor-pointer"
+            >
+              <ShieldCheck className="w-4 h-4 text-[#2f5d50] mt-0.5 shrink-0" />
+              <div>
+                <div className="font-semibold text-[#1c1915]">PDF Safety Shield…</div>
+                <div className="text-[11px] text-[#6b6459]">Verification mode &amp; trusted senders</div>
+              </div>
+            </button>
+          )}
         </div>
       )}
     </>

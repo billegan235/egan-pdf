@@ -37,6 +37,46 @@ export function openReleasesPage(): void {
   }
 }
 
+async function checkPlatformDirectRelease(
+  platform: string,
+  manual: boolean
+): Promise<boolean> {
+  const currentVersion = app.getVersion();
+  const res = await checkGithubLatestRelease(
+    GITHUB_OWNER,
+    GITHUB_REPO,
+    currentVersion,
+    platform
+  );
+  if (res.updateAvailable) {
+    setStatus({
+      state: "available",
+      currentVersion,
+      version: res.latestVersion,
+      manualOnly: true,
+      downloadUrl: res.downloadUrl,
+      message: `Egan PDF v${res.latestVersion} is available.`,
+    });
+    return true;
+  }
+
+  const msg =
+    manual && res.missingPlatformAsset && res.latestRepoVersion
+      ? platform === "darwin"
+        ? `Egan PDF v${currentVersion} is up to date for macOS (v${res.latestRepoVersion} has Windows .exe only).`
+        : `Egan PDF v${currentVersion} is up to date for Windows.`
+      : manual
+        ? `Egan PDF v${currentVersion} is up to date.`
+        : undefined;
+
+  setStatus({
+    state: manual ? "up-to-date" : "idle",
+    currentVersion,
+    message: msg,
+  });
+  return false;
+}
+
 export async function checkForUpdates(manual = false): Promise<UpdateStatus> {
   const currentVersion = app.getVersion();
   if (!app.isPackaged) {
@@ -59,32 +99,11 @@ export async function checkForUpdates(manual = false): Promise<UpdateStatus> {
     message: "Checking for updates…",
   });
 
-  // On unsigned macOS builds, Squirrel.Mac rejects updates without an Apple Developer signature.
-  // Check GitHub Releases directly so Mac users still get a clean in-app update banner + 1-click DMG download.
+  // On non-notarized macOS builds, Squirrel.Mac rejects updates without an Apple Developer ID signature.
+  // Query GitHub Releases directly for a macOS .dmg/.zip asset so Mac never receives a Windows .exe link.
   if (process.platform === "darwin") {
     try {
-      const res = await checkGithubLatestRelease(
-        GITHUB_OWNER,
-        GITHUB_REPO,
-        currentVersion,
-        "darwin"
-      );
-      if (res.updateAvailable) {
-        setStatus({
-          state: "available",
-          currentVersion,
-          version: res.latestVersion,
-          manualOnly: true,
-          downloadUrl: res.downloadUrl,
-          message: `Egan PDF v${res.latestVersion} is available.`,
-        });
-      } else {
-        setStatus({
-          state: manual ? "up-to-date" : "idle",
-          currentVersion,
-          message: manual ? `Egan PDF v${currentVersion} is up to date.` : undefined,
-        });
-      }
+      await checkPlatformDirectRelease("darwin", manual);
     } catch (err) {
       setStatus({
         state: manual ? "error" : "idle",
@@ -93,6 +112,8 @@ export async function checkForUpdates(manual = false): Promise<UpdateStatus> {
           ? `Could not check for updates: ${err instanceof Error ? err.message : String(err)}`
           : undefined,
       });
+    } finally {
+      manualCheckInProgress = false;
     }
     return currentStatus;
   }
@@ -100,13 +121,18 @@ export async function checkForUpdates(manual = false): Promise<UpdateStatus> {
   try {
     await autoUpdater.checkForUpdates();
   } catch (err) {
-    setStatus({
-      state: manual ? "error" : "idle",
-      currentVersion,
-      message: manual
-        ? `Update check failed: ${err instanceof Error ? err.message : String(err)}`
-        : undefined,
-    });
+    try {
+      await checkPlatformDirectRelease(process.platform, manual);
+    } catch {
+      setStatus({
+        state: manual ? "error" : "idle",
+        currentVersion,
+        message: manual
+          ? `Update check failed: ${err instanceof Error ? err.message : String(err)}`
+          : undefined,
+      });
+    }
+    manualCheckInProgress = false;
   }
 
   return currentStatus;
@@ -130,6 +156,15 @@ export async function downloadUpdate(): Promise<void> {
     });
     await autoUpdater.downloadUpdate();
   } catch (err) {
+    try {
+      const foundDirect = await checkPlatformDirectRelease(process.platform, true);
+      if (foundDirect && currentStatus.downloadUrl && /^https:\/\//i.test(currentStatus.downloadUrl)) {
+        await shell.openExternal(currentStatus.downloadUrl);
+        return;
+      }
+    } catch {
+      // Fall through to error status below
+    }
     setStatus({
       state: "error",
       currentVersion: app.getVersion(),
@@ -167,6 +202,7 @@ export function initAutoUpdater(
   });
 
   autoUpdater.on("update-available", (info) => {
+    manualCheckInProgress = false;
     setStatus({
       state: "available",
       currentVersion: app.getVersion(),
@@ -179,12 +215,13 @@ export function initAutoUpdater(
 
   autoUpdater.on("update-not-available", () => {
     const ver = app.getVersion();
-    setStatus({
-      state: manualCheckInProgress ? "up-to-date" : "idle",
-      currentVersion: ver,
-      message: manualCheckInProgress ? `Egan PDF v${ver} is up to date.` : undefined,
-    });
+    const wasManual = manualCheckInProgress;
     manualCheckInProgress = false;
+    setStatus({
+      state: wasManual ? "up-to-date" : "idle",
+      currentVersion: ver,
+      message: wasManual ? `Egan PDF v${ver} is up to date.` : undefined,
+    });
   });
 
   autoUpdater.on("download-progress", (prog) => {
@@ -209,12 +246,23 @@ export function initAutoUpdater(
 
   autoUpdater.on("error", (err) => {
     const ver = app.getVersion();
-    setStatus({
-      state: manualCheckInProgress ? "error" : "idle",
-      currentVersion: ver,
-      message: manualCheckInProgress ? `Update error: ${err.message}` : undefined,
-    });
+    const wasManual = manualCheckInProgress;
     manualCheckInProgress = false;
+    if (process.platform === "win32") {
+      void checkPlatformDirectRelease("win32", wasManual).catch(() => {
+        setStatus({
+          state: wasManual ? "error" : "idle",
+          currentVersion: ver,
+          message: wasManual ? `Update error: ${err.message}` : undefined,
+        });
+      });
+      return;
+    }
+    setStatus({
+      state: wasManual ? "error" : "idle",
+      currentVersion: ver,
+      message: wasManual ? `Update error: ${err.message}` : undefined,
+    });
   });
 
   if (app.isPackaged) {

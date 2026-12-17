@@ -17,13 +17,14 @@ import {
   X,
 } from "lucide-react";
 import type { OutlookAttachmentItem, OutlookStatus, PageSourceFileResult } from "../../electron/types";
+import type { OpenProvenance } from "../lib/pdfSecurityScanner";
 
 interface OutlookDrawerProps {
   status: OutlookStatus;
   hasOpenDocument: boolean;
   onStatusChange: (next: OutlookStatus) => void;
-  onOpenAttachment: (file: PageSourceFileResult) => Promise<void>;
-  onInsertAttachment: (file: PageSourceFileResult) => Promise<void>;
+  onOpenAttachment: (file: PageSourceFileResult, provenance?: OpenProvenance) => Promise<void>;
+  onInsertAttachment: (file: PageSourceFileResult, provenance?: OpenProvenance) => Promise<void>;
   onClose: () => void;
 }
 
@@ -170,10 +171,15 @@ export const OutlookDrawer: React.FC<OutlookDrawerProps> = ({
         setError(res.error || `Could not download ${item.name}.`);
         return;
       }
+      const provenance: OpenProvenance = {
+        sourceLabel: "Outlook",
+        senderEmail: item.fromEmail || undefined,
+        senderName: item.fromName || undefined,
+      };
       if (mode === "open") {
-        await onOpenAttachment(res.file);
+        await onOpenAttachment(res.file, provenance);
       } else {
-        await onInsertAttachment(res.file);
+        await onInsertAttachment(res.file, provenance);
       }
     } finally {
       setBusyAttachmentKey(null);

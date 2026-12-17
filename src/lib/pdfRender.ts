@@ -678,3 +678,42 @@ export async function extractDocumentTextForAi(
 
   return blocks.join("\n");
 }
+
+/**
+ * Rebuilds all pages as clean rasterized JPEG pages inside a brand-new PDF,
+ * permanently stripping embedded scripts, launch triggers, hidden files, links, and forms.
+ */
+export async function disarmPdfToSafeBytes(
+  sources: Map<string, SourceAsset>,
+  pages: PageRef[],
+  onProgress?: (done: number, total: number) => void
+): Promise<Uint8Array> {
+  if (pages.length === 0) {
+    throw new Error("No pages available to disarm.");
+  }
+
+  const dpiScale = pages.length <= 15 ? 2.0 : pages.length <= 40 ? 1.65 : 1.35;
+  const outDoc = await PDFDocument.create();
+  outDoc.setCreator("Egan PDF Safe Disarm");
+  outDoc.setProducer("Egan PDF");
+
+  for (let i = 0; i < pages.length; i += 1) {
+    const page = pages[i];
+    const effective = getEffectivePageSize(page);
+    const raster = await rasterizePageForRedactionOrExport(sources, page, dpiScale, {
+      jpegQuality: 0.88,
+    });
+    const jpgImg = await outDoc.embedJpg(raster.bytes);
+    const outPage = outDoc.addPage([effective.widthPt, effective.heightPt]);
+    outPage.drawImage(jpgImg, {
+      x: 0,
+      y: 0,
+      width: effective.widthPt,
+      height: effective.heightPt,
+    });
+    onProgress?.(i + 1, pages.length);
+    await new Promise<void>((r) => setTimeout(r, 0));
+  }
+
+  return await outDoc.save();
+}

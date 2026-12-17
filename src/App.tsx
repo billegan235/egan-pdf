@@ -43,8 +43,24 @@ import { TabBar } from "./components/TabBar";
 import { ThumbnailRail } from "./components/ThumbnailRail";
 import { TopBar } from "./components/TopBar";
 import { CompressModal } from "./components/CompressModal";
+import { PdfQuarantineOverlay, PdfSafetyBanner } from "./components/PdfSafetyBanner";
+import { PdfSafetyModal } from "./components/PdfSafetyModal";
 import { LiveAudioEngine } from "./lib/liveAudioEngine";
 import { formatPrintJobTitle } from "./lib/printHelper";
+import {
+  createDisarmedReport,
+  mergeSecurityReports,
+  scanPdfSecurity,
+  type OpenProvenance,
+  type PdfSecurityReport,
+} from "./lib/pdfSecurityScanner";
+import {
+  addTrustedEntry,
+  loadSafetySettings,
+  matchTrustedSender,
+  saveSafetySettings,
+  type PdfSafetySettings,
+} from "./lib/trustedSendersStore";
 import { clampZoomScale, computeStepZoomScale } from "./lib/zoomMath";
 import {
   cloneTabPagesForInsert,
@@ -72,6 +88,7 @@ import {
 import {
   clearPdfRenderCache,
   compressPdfToTargetMb,
+  disarmPdfToSafeBytes,
   extractDocumentTextForAi,
   loadPdfPagesFallback,
   rasterizePageForRedactionOrExport,
@@ -209,6 +226,19 @@ export function App() {
     options?: PrintWindowOptions;
   } | null>(null);
   const printingRef = useRef(false);
+
+  // PDF Safety Shield & Trusted Sender verification state
+  const [safetySettings, setSafetySettings] = useState<PdfSafetySettings>(() =>
+    loadSafetySettings()
+  );
+  const safetySettingsRef = useRef(safetySettings);
+  safetySettingsRef.current = safetySettings;
+  const [showSafetyModal, setShowSafetyModal] = useState(false);
+  const [isDisarming, setIsDisarming] = useState(false);
+  const disarmingRef = useRef(false);
+  const [disarmProgress, setDisarmProgress] = useState<{ done: number; total: number } | null>(
+    null
+  );
 
   // Toast feedback
   const [toast, setToast] = useState<{ text: string; isError?: boolean } | null>(null);
@@ -409,19 +439,87 @@ export function App() {
     [closeTabDirect]
   );
 
+  const updateSafetySettings = useCallback((next: PdfSafetySettings) => {
+    safetySettingsRef.current = next;
+    setSafetySettings(next);
+    saveSafetySettings(next);
+  }, []);
+
+  const activeTrustedMatch = useMemo(
+    () => matchTrustedSender(safetySettings, activeTab?.securityReport?.provenance?.senderEmail),
+    [safetySettings, activeTab?.securityReport?.provenance?.senderEmail]
+  );
+
+  const isActiveTabQuarantined = Boolean(
+    activeTab?.securityReport &&
+      (activeTab.securityReport.hasInvalidHeader ||
+        (safetySettings.verificationEnabled &&
+          safetySettings.quarantineHighRisk &&
+          activeTab.securityReport.riskLevel === "high" &&
+          !activeTrustedMatch.trusted &&
+          !activeTab.securityApproved))
+  );
+
+  const topBarSafetyState: "off" | "safe" | "disarmed" | "trusted" | "caution" | "high" =
+    useMemo(() => {
+      if (!safetySettings.verificationEnabled) return "off";
+      const report = activeTab?.securityReport;
+      if (!report) return "safe";
+      if (report.disarmed) return "disarmed";
+      if (activeTrustedMatch.trusted) return "trusted";
+      return report.riskLevel;
+    }, [safetySettings.verificationEnabled, activeTab?.securityReport, activeTrustedMatch.trusted]);
+
   // Open a PDF as a new tab (or switch to it if that exact path is already open)
   const openPdfBytes = useCallback(
     async (
       bytes: Uint8Array,
       name: string,
       filePath: string | null,
-      loanCtx: ActiveLoanContext | null = null
+      loanCtx: ActiveLoanContext | null = null,
+      provenance: OpenProvenance = { sourceLabel: "Local File" }
     ) => {
       try {
         const existing = findTabByFilePath(tabsRef.current, filePath);
         if (existing) {
           handleSelectTab(existing.id);
           notify(`Switched to ${existing.documentName}`);
+          return;
+        }
+
+        const securityReport = scanPdfSecurity(bytes, name, provenance);
+        if (securityReport.hasInvalidHeader) {
+          const srcId = nextId("src");
+          const blockedAsset: SourceAsset = {
+            id: srcId,
+            kind: "pdf",
+            name,
+            bytes,
+            mimeType: "application/pdf",
+          };
+          const blockedTab = createDocumentTab({
+            id: nextId("tab"),
+            sources: new Map([[srcId, blockedAsset]]),
+            pages: [],
+            documentName: name,
+            documentPath: null,
+            activeLoan: loanCtx,
+            securityReport,
+            securityApproved: false,
+            securityBannerDismissed: false,
+          });
+          const nextState = upsertOpenedTab(tabsRef.current, blockedTab);
+          tabsRef.current = nextState.tabs;
+          activeTabIdRef.current = nextState.activeTabId;
+          setTabs(nextState.tabs);
+          setActiveTabId(nextState.activeTabId);
+          lastClickedIndexRef.current = null;
+          setPendingDropAssets(null);
+          setPendingDropTab(null);
+          notify(
+            securityReport.findings[0]?.detail || `Blocked "${name}": not a valid PDF file.`,
+            true
+          );
           return;
         }
 
@@ -446,6 +544,9 @@ export function App() {
           documentName: name,
           documentPath: filePath,
           activeLoan: loanCtx,
+          securityReport,
+          securityApproved: false,
+          securityBannerDismissed: false,
         });
         const nextState = upsertOpenedTab(tabsRef.current, newTab);
         tabsRef.current = nextState.tabs;
@@ -470,7 +571,11 @@ export function App() {
 
   // Open either a PDF or converted image file as a new tab
   const openSourceAsTab = useCallback(
-    async (file: OpenFileResult, loanCtx: ActiveLoanContext | null = null) => {
+    async (
+      file: OpenFileResult,
+      loanCtx: ActiveLoanContext | null = null,
+      provenance: OpenProvenance = { sourceLabel: "Local File" }
+    ) => {
       if (file.kind === "image") {
         const srcId = nextId("src");
         const asset: SourceAsset = {
@@ -490,6 +595,17 @@ export function App() {
           documentPath: null,
           activeLoan: loanCtx,
           isDirty: true,
+          securityReport: {
+            riskLevel: "safe",
+            findings: [],
+            links: [],
+            hasActiveThreats: false,
+            hasInvalidHeader: false,
+            hasInteractiveForms: false,
+            hasDigitalSignatures: false,
+            scannedAt: Date.now(),
+            provenance,
+          },
         });
         const nextState = upsertOpenedTab(tabsRef.current, newTab);
         tabsRef.current = nextState.tabs;
@@ -504,7 +620,7 @@ export function App() {
         }, 30);
         return;
       }
-      await openPdfBytes(file.bytes, file.name, file.path || null, loanCtx);
+      await openPdfBytes(file.bytes, file.name, file.path || null, loanCtx, provenance);
     },
     [openPdfBytes]
   );
@@ -876,6 +992,11 @@ export function App() {
               bytes: downloaded.file.bytes,
               mimeType: downloaded.file.mimeType,
             };
+            const provenance: OpenProvenance = { sourceLabel: "Outlook" };
+            const check = inspectInsertedPdfAssets([newAsset], provenance);
+            if (check.blockedError) {
+              return { ok: false, summary: check.blockedError };
+            }
             let insertedPages: PageRef[];
             if (newAsset.kind === "pdf") {
               try {
@@ -887,6 +1008,14 @@ export function App() {
               insertedPages = [createImagePageRef(newAsset.id)];
             }
             const updatedPages = insertPagesAt(tab.pages, tab.currentPage, insertedPages);
+            const mergedReport = check.report
+              ? mergeSecurityReports(tab.securityReport, check.report)
+              : tab.securityReport;
+            const forcePause = Boolean(
+              check.report &&
+                safetySettingsRef.current.verificationEnabled &&
+                check.report.riskLevel === "high"
+            );
             updateTabById(tab.id, (cur) => ({
               ...cur,
               sources: new Map(cur.sources).set(newAsset.id, newAsset),
@@ -897,13 +1026,15 @@ export function App() {
               redoStack: [],
               pages: updatedPages,
               isDirty: true,
+              ...(mergedReport !== undefined ? { securityReport: mergedReport } : {}),
+              ...(forcePause ? { securityApproved: false, securityBannerDismissed: false } : {}),
             }));
             return {
               ok: true,
               summary: `Inserted ${downloaded.file.name} after Page ${tab.currentPage} (⌘Z to undo)`,
             };
           }
-          await openSourceAsTab(downloaded.file, null);
+          await openSourceAsTab(downloaded.file, null, { sourceLabel: "Outlook" });
           return { ok: true, summary: `Opened ${downloaded.file.name} from Outlook` };
         }
         case "draft_email": {
@@ -1219,7 +1350,7 @@ export function App() {
     const files = await window.clearPdf.openPdfDialog(true);
     if (files.length === 0) return;
     for (const f of files) {
-      await openSourceAsTab(f, null);
+      await openSourceAsTab(f, null, { sourceLabel: "Local File" });
     }
   }, [openSourceAsTab]);
 
@@ -1228,7 +1359,7 @@ export function App() {
       if (!window.clearPdf?.recents) return;
       const res = await window.clearPdf.recents.open(filePath);
       if (res.ok && res.file) {
-        await openSourceAsTab(res.file, null);
+        await openSourceAsTab(res.file, null, { sourceLabel: "Recent File" });
       } else {
         notify(res.error || "Could not open recent file.", true);
       }
@@ -1514,6 +1645,103 @@ export function App() {
     };
   }, [printJob, notify]);
 
+  const inspectInsertedPdfAssets = useCallback(
+    (
+      assets: SourceAsset[],
+      provenance?: OpenProvenance
+    ): { blockedError?: string; report: PdfSecurityReport | null } => {
+      let combined: PdfSecurityReport | null = null;
+      for (const a of assets) {
+        if (a.kind !== "pdf") continue;
+        const rep = scanPdfSecurity(a.bytes, a.name, provenance);
+        if (rep.hasInvalidHeader) {
+          return {
+            blockedError: rep.findings[0]?.detail || `Blocked "${a.name}": not a valid PDF file.`,
+            report: rep,
+          };
+        }
+        combined = combined ? mergeSecurityReports(combined, rep) : rep;
+      }
+      return { report: combined };
+    },
+    []
+  );
+
+  const escalateTabSecurity = useCallback(
+    (tabId: string, incoming: PdfSecurityReport | null) => {
+      if (!incoming || (incoming.findings.length === 0 && incoming.links.length === 0)) return;
+      const isTrusted = matchTrustedSender(
+        safetySettingsRef.current,
+        incoming.provenance?.senderEmail
+      ).trusted;
+      const shouldQuarantine =
+        safetySettingsRef.current.verificationEnabled &&
+        incoming.riskLevel === "high" &&
+        !isTrusted;
+      updateTabById(tabId, (cur) => ({
+        ...cur,
+        securityReport: mergeSecurityReports(cur.securityReport, incoming),
+        ...(shouldQuarantine ? { securityApproved: false, securityBannerDismissed: false } : {}),
+      }));
+    },
+    [updateTabById]
+  );
+
+  const handleDisarmActiveTab = useCallback(async () => {
+    const tab = activeTabIdRef.current
+      ? tabsRef.current.find((t) => t.id === activeTabIdRef.current)
+      : null;
+    if (!tab || tab.pages.length === 0 || tab.securityReport?.hasInvalidHeader || disarmingRef.current) {
+      return;
+    }
+    disarmingRef.current = true;
+    setIsDisarming(true);
+    setDisarmProgress({ done: 0, total: tab.pages.length });
+    try {
+      const safeBytes = await disarmPdfToSafeBytes(tab.sources, tab.pages, (done, total) => {
+        setDisarmProgress({ done, total });
+      });
+      for (const oldSrcId of tab.sources.keys()) {
+        clearPdfRenderCache(oldSrcId);
+      }
+      const srcId = nextId("src");
+      const safeName = tab.documentName.startsWith("Safe_")
+        ? tab.documentName
+        : `Safe_${tab.documentName}`;
+      const asset: SourceAsset = {
+        id: srcId,
+        kind: "pdf",
+        name: safeName,
+        bytes: safeBytes,
+        mimeType: "application/pdf",
+      };
+      const loadedPages = await loadPdfPages(srcId, safeBytes);
+      updateTabById(tab.id, (cur) => ({
+        ...cur,
+        documentName: safeName,
+        documentPath: null,
+        sources: new Map([[srcId, asset]]),
+        undoStack: [],
+        redoStack: [],
+        pages: loadedPages,
+        cutAfterIndices: [],
+        selectedPageIds: new Set(),
+        isDirty: true,
+        securityReport: createDisarmedReport(cur.securityReport?.provenance),
+        securityApproved: true,
+        securityBannerDismissed: false,
+      }));
+      setShowPageGrid(false);
+      notify("Disarmed into a clean safe PDF — original file on disk was not modified.");
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not disarm PDF.", true);
+    } finally {
+      disarmingRef.current = false;
+      setIsDisarming(false);
+      setDisarmProgress(null);
+    }
+  }, [updateTabById, notify]);
+
   const handleOpenOutlookAttachment = useCallback(
     async (item: OutlookAttachmentItem, insertIntoCurrent: boolean) => {
       if (!window.clearPdf?.outlook) return;
@@ -1526,7 +1754,12 @@ export function App() {
         notify(res.error || `Could not open ${item.name}`, true);
         return;
       }
-      if (insertIntoCurrent && pages.length > 0) {
+      const provenance: OpenProvenance = {
+        sourceLabel: "Outlook",
+        senderEmail: item.fromEmail || undefined,
+        senderName: item.fromName || undefined,
+      };
+      if (insertIntoCurrent && pages.length > 0 && activeTabIdRef.current) {
         const asset: SourceAsset = {
           id: nextId("src"),
           kind: res.file.kind,
@@ -1534,6 +1767,11 @@ export function App() {
           bytes: res.file.bytes,
           mimeType: res.file.mimeType,
         };
+        const check = inspectInsertedPdfAssets([asset], provenance);
+        if (check.blockedError) {
+          notify(check.blockedError, true);
+          return;
+        }
         const insertedPages =
           asset.kind === "pdf"
             ? await loadPdfPages(asset.id, asset.bytes).catch(() =>
@@ -1541,13 +1779,22 @@ export function App() {
               )
             : [createImagePageRef(asset.id)];
         commitSnapshot(insertPagesAt(pages, currentPage, insertedPages), undefined, [asset]);
+        escalateTabSecurity(activeTabIdRef.current, check.report);
         notify(`Inserted ${res.file.name} after Page ${currentPage} (⌘Z to undo)`);
       } else {
-        await openSourceAsTab(res.file, null);
+        await openSourceAsTab(res.file, null, provenance);
         notify(`Opened ${res.file.name} from Outlook`);
       }
     },
-    [pages, currentPage, commitSnapshot, openSourceAsTab, notify]
+    [
+      pages,
+      currentPage,
+      inspectInsertedPdfAssets,
+      commitSnapshot,
+      escalateTabSecurity,
+      openSourceAsTab,
+      notify,
+    ]
   );
 
   const handlePopOutTab = useCallback(
@@ -1617,13 +1864,19 @@ export function App() {
         bytes: f.bytes,
         mimeType: f.mimeType,
       };
+      const check = inspectInsertedPdfAssets([srcAsset], { sourceLabel: "Local File" });
+      if (check.blockedError) {
+        notify(check.blockedError, true);
+        return;
+      }
       const replacement = await assetsToPages([srcAsset]);
       if (replacement.length === 0) return;
       const updated = replacePageAt(pages, pageIndex, replacement, f.kind === "image");
       commitSnapshot(updated, undefined, [srcAsset]);
+      if (activeTabIdRef.current) escalateTabSecurity(activeTabIdRef.current, check.report);
       notify(`Replaced Page ${pageIndex + 1} with ${f.name}`);
     },
-    [pages, assetsToPages, commitSnapshot, notify]
+    [pages, assetsToPages, inspectInsertedPdfAssets, commitSnapshot, escalateTabSecurity, notify]
   );
 
   const handleInsertAt = useCallback(
@@ -1638,11 +1891,17 @@ export function App() {
         bytes: f.bytes,
         mimeType: f.mimeType,
       }));
+      const check = inspectInsertedPdfAssets(newAssets, { sourceLabel: "Local File" });
+      if (check.blockedError) {
+        notify(check.blockedError, true);
+        return;
+      }
       const inserted = await assetsToPages(newAssets);
       if (inserted.length === 0) return;
       const clampedIdx = Math.max(0, Math.min(insertIndex, pages.length));
       const updated = insertPagesAt(pages, clampedIdx, inserted);
       commitSnapshot(updated, undefined, newAssets);
+      if (activeTabIdRef.current) escalateTabSecurity(activeTabIdRef.current, check.report);
       const locationText =
         clampedIdx === 0
           ? "before Page 1"
@@ -2230,7 +2489,7 @@ export function App() {
       for (const pdf of pdfAssets) {
         const savePath =
           pdf.filePath && pdf.filePath.toLowerCase().endsWith(".pdf") ? pdf.filePath : null;
-        await openPdfBytes(pdf.bytes, pdf.name, savePath, null);
+        await openPdfBytes(pdf.bytes, pdf.name, savePath, null, { sourceLabel: "Dropped File" });
         if (pdf.filePath) {
           void window.clearPdf?.recents?.add(pdf.filePath);
         }
@@ -2288,11 +2547,18 @@ export function App() {
       }
       if (newAssets.length === 0) return;
 
+      const check = inspectInsertedPdfAssets(newAssets, { sourceLabel: "Dropped File" });
+      if (check.blockedError) {
+        notify(check.blockedError, true);
+        return;
+      }
+
       const inserted = await assetsToPages(newAssets);
       if (inserted.length === 0) return;
       const clampedGap = Math.max(0, Math.min(gapIndex, pages.length));
       const updated = insertPagesAt(pages, clampedGap, inserted);
       commitSnapshot(updated, undefined, newAssets);
+      if (activeTabIdRef.current) escalateTabSecurity(activeTabIdRef.current, check.report);
       notify(
         `${formatInterPageGapLabel(
           clampedGap,
@@ -2354,6 +2620,12 @@ export function App() {
       return;
     }
 
+    const check = inspectInsertedPdfAssets(dropped, { sourceLabel: "Dropped File" });
+    if (check.blockedError) {
+      notify(check.blockedError, true);
+      return;
+    }
+
     const addedPages = await assetsToPages(dropped);
     if (mode === "replace") {
       const idx = Math.max(0, currentPage - 1);
@@ -2362,12 +2634,15 @@ export function App() {
         undefined,
         dropped
       );
+      if (activeTabIdRef.current) escalateTabSecurity(activeTabIdRef.current, check.report);
       notify(`Replaced Page ${currentPage}`);
     } else if (mode === "insert-after") {
       commitSnapshot(insertPagesAt(pages, currentPage, addedPages), undefined, dropped);
+      if (activeTabIdRef.current) escalateTabSecurity(activeTabIdRef.current, check.report);
       notify(`Inserted ${addedPages.length} page(s) after Page ${currentPage}`);
     } else {
       commitSnapshot(insertPagesAt(pages, pages.length, addedPages), undefined, dropped);
+      if (activeTabIdRef.current) escalateTabSecurity(activeTabIdRef.current, check.report);
       notify(`Appended ${addedPages.length} page(s) to end`);
     }
   };
@@ -2523,6 +2798,8 @@ export function App() {
         liveVoiceActive={liveStatus === "connecting" || liveStatus === "connected"}
         onToggleAiBar={() => setShowAiBar((v) => !v)}
         onToggleLiveVoice={() => void handleToggleLiveVoice()}
+        safetyState={topBarSafetyState}
+        onOpenSafetyModal={() => setShowSafetyModal(true)}
       />
 
       <TabBar
@@ -2550,11 +2827,33 @@ export function App() {
             const lower = f.name.toLowerCase();
             if (lower.endsWith(".pdf") || f.type === "application/pdf") {
               const buf = new Uint8Array(await f.arrayBuffer());
-              await openPdfBytes(buf, f.name, null, null);
+              await openPdfBytes(buf, f.name, null, null, { sourceLabel: "Dropped File" });
             }
           }
         }}
       />
+
+      {activeTab?.securityReport && !isActiveTabQuarantined && (
+        <PdfSafetyBanner
+          report={activeTab.securityReport}
+          settings={safetySettings}
+          trustedMatch={activeTrustedMatch}
+          sessionApproved={Boolean(activeTab.securityApproved)}
+          dismissed={Boolean(activeTab.securityBannerDismissed)}
+          isDisarming={isDisarming}
+          disarmProgress={disarmProgress}
+          onDisarm={() => void handleDisarmActiveTab()}
+          onTrustSenderEmail={(email) => {
+            const res = addTrustedEntry(safetySettings, email);
+            updateSafetySettings(res.settings);
+            notify(`Added ${email} to Trusted Senders`);
+          }}
+          onOpenSafetyModal={() => setShowSafetyModal(true)}
+          onDismiss={() =>
+            updateActiveTab((tab) => ({ ...tab, securityBannerDismissed: true }))
+          }
+        />
+      )}
 
       {/* Auto-update banner */}
       {updateStatus &&
@@ -2594,7 +2893,13 @@ export function App() {
                   onClick={() => window.clearPdf?.updater.downloadUpdate()}
                   className="px-2.5 py-1 bg-[#0c1f33] hover:bg-[#16304a] border border-[#c4a265]/50 text-[#fffaf3] font-medium cursor-pointer"
                 >
-                  {updateStatus.manualOnly ? "Download Installer (.dmg)" : "Download Update"}
+                  {updateStatus.manualOnly
+                    ? /\.exe($|\?)/i.test(updateStatus.downloadUrl || "")
+                      ? "Download Installer (.exe)"
+                      : /\.(dmg|zip)($|\?)/i.test(updateStatus.downloadUrl || "")
+                        ? "Download Installer (.dmg)"
+                        : "Open Release Download"
+                    : "Download Update"}
                 </button>
               )}
               {updateStatus.state === "downloaded" && (
@@ -2704,7 +3009,36 @@ export function App() {
 
       {/* Main Workspace */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
-        {pages.length > 0 && showPageGrid ? (
+        {isActiveTabQuarantined && activeTab?.securityReport ? (
+          <PdfQuarantineOverlay
+            documentName={activeTab.documentName}
+            report={activeTab.securityReport}
+            isDisarming={isDisarming}
+            disarmProgress={disarmProgress}
+            onDisarm={() => void handleDisarmActiveTab()}
+            onTrustSenderEmail={(email) => {
+              const res = addTrustedEntry(safetySettings, email);
+              updateSafetySettings(res.settings);
+              notify(`Trusted ${email}`);
+            }}
+            onTrustSenderDomain={(domain) => {
+              const res = addTrustedEntry(safetySettings, domain);
+              updateSafetySettings(res.settings);
+              notify(`Trusted @${domain}`);
+            }}
+            onApproveOnce={() =>
+              updateActiveTab((tab) => ({
+                ...tab,
+                securityApproved: true,
+                securityBannerDismissed: false,
+              }))
+            }
+            onOpenSafetyModal={() => setShowSafetyModal(true)}
+            onCloseDocument={() => {
+              if (activeTab) closeTabDirect(activeTab.id);
+            }}
+          />
+        ) : pages.length > 0 && showPageGrid ? (
           <PageGridView
             pages={pages}
             sources={sources}
@@ -2831,7 +3165,7 @@ export function App() {
                 ? { name: filename, path: "", kind: "pdf" as const, mimeType: "application/pdf", bytes }
                 : await convertRawToSource(filename, bytes);
               if (!converted) return;
-              await openSourceAsTab(converted, loanCtx);
+              await openSourceAsTab(converted, loanCtx, { sourceLabel: "Encompass" });
               notify(`Opened ${filename} from Encompass`);
             }}
             onAssembleAttachment={async (bytes, filename) => {
@@ -2862,11 +3196,11 @@ export function App() {
             status={outlookStatus}
             hasOpenDocument={pages.length > 0}
             onStatusChange={setOutlookStatus}
-            onOpenAttachment={async (file) => {
-              await openSourceAsTab(file, null);
+            onOpenAttachment={async (file, provenance) => {
+              await openSourceAsTab(file, null, provenance ?? { sourceLabel: "Outlook" });
               notify(`Opened ${file.name} from Outlook`);
             }}
-            onInsertAttachment={async (file) => {
+            onInsertAttachment={async (file, provenance) => {
               const asset: SourceAsset = {
                 id: nextId("src"),
                 kind: file.kind,
@@ -2874,9 +3208,15 @@ export function App() {
                 bytes: file.bytes,
                 mimeType: file.mimeType,
               };
+              const check = inspectInsertedPdfAssets([asset], provenance ?? { sourceLabel: "Outlook" });
+              if (check.blockedError) {
+                notify(check.blockedError, true);
+                return;
+              }
               const insertedPages = await assetsToPages([asset]);
               if (insertedPages.length === 0) return;
               commitSnapshot(insertPagesAt(pages, currentPage, insertedPages), undefined, [asset]);
+              if (activeTabIdRef.current) escalateTabSecurity(activeTabIdRef.current, check.report);
               notify(`Inserted ${file.name} after Page ${currentPage} (⌘Z to undo)`);
             }}
             onClose={() => setShowOutlookDrawer(false)}
@@ -3054,6 +3394,20 @@ export function App() {
           status={aiStatus}
           onStatusUpdated={setAiStatus}
           onClose={() => setShowAiSettingsModal(false)}
+        />
+      )}
+
+      {showSafetyModal && (
+        <PdfSafetyModal
+          settings={safetySettings}
+          documentName={activeTab?.documentName}
+          report={activeTab?.securityReport}
+          trustedMatch={activeTrustedMatch}
+          isDisarming={isDisarming}
+          disarmProgress={disarmProgress}
+          onUpdateSettings={updateSafetySettings}
+          onDisarm={activeTab && activeTab.pages.length > 0 ? () => void handleDisarmActiveTab() : undefined}
+          onClose={() => setShowSafetyModal(false)}
         />
       )}
 
