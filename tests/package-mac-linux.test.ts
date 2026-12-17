@@ -5,7 +5,9 @@ import { describe, expect, it } from "vitest";
 import { buildLatestMacYml, collectBundleEntries } from "../scripts/package-mac-linux.mjs";
 
 describe("package-mac-linux", () => {
-  it("collects directories, executable flags, and symlinks without following symlinks", () => {
+  it.skipIf(process.platform === "win32")(
+    "collects directories, executable flags, and symlinks without following symlinks",
+    () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mac-linux-pkg-"));
     try {
       const appDir = path.join(tmp, "Egan PDF.app");

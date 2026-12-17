@@ -53,27 +53,52 @@ jobs:
       - name: Install Linux macOS packaging tools (hfsprogs, libdmg-hfsplus, rcodesign)
         run: |
           sudo apt-get update
-          sudo apt-get install -y zip build-essential cmake zlib1g-dev
+          sudo apt-get install -y zip gcc zlib1g-dev
           if ! sudo apt-get install -y hfsprogs; then
             curl -fsSL "https://archive.ubuntu.com/ubuntu/pool/universe/h/hfsprogs/hfsprogs_540.1.linux3-5build3_amd64.deb" -o /tmp/hfsprogs.deb
             sudo apt-get install -y /tmp/hfsprogs.deb
           fi
           sudo modprobe hfsplus || true
-          rm -rf /tmp/libdmg-hfsplus /tmp/libdmg-build
+          rm -rf /tmp/libdmg-hfsplus
           git clone --depth 1 --branch master https://github.com/fanquake/libdmg-hfsplus.git /tmp/libdmg-hfsplus
-          cmake -S /tmp/libdmg-hfsplus -B /tmp/libdmg-build \
-            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-            -DCMAKE_DISABLE_FIND_PACKAGE_OpenSSL=TRUE \
-            -DCMAKE_C_FLAGS="-Wno-error=implicit-function-declaration -Wno-error=incompatible-pointer-types -Wno-error=int-conversion"
-          cmake --build /tmp/libdmg-build --target dmg-bin hfsplus -j
-          sudo cp /tmp/libdmg-build/dmg/dmg /usr/local/bin/dmg
-          sudo cp /tmp/libdmg-build/hfs/hfsplus /usr/local/bin/hfsplus
+          HFS_SRCS=(
+            /tmp/libdmg-hfsplus/common/abstractfile.c
+            /tmp/libdmg-hfsplus/hfs/btree.c
+            /tmp/libdmg-hfsplus/hfs/catalog.c
+            /tmp/libdmg-hfsplus/hfs/extents.c
+            /tmp/libdmg-hfsplus/hfs/xattr.c
+            /tmp/libdmg-hfsplus/hfs/fastunicodecompare.c
+            /tmp/libdmg-hfsplus/hfs/flatfile.c
+            /tmp/libdmg-hfsplus/hfs/hfslib.c
+            /tmp/libdmg-hfsplus/hfs/rawfile.c
+            /tmp/libdmg-hfsplus/hfs/utility.c
+            /tmp/libdmg-hfsplus/hfs/volume.c
+            /tmp/libdmg-hfsplus/hfs/hfscompress.c
+          )
+          DMG_SRCS=(
+            /tmp/libdmg-hfsplus/dmg/adc.c
+            /tmp/libdmg-hfsplus/dmg/base64.c
+            /tmp/libdmg-hfsplus/dmg/checksum.c
+            /tmp/libdmg-hfsplus/dmg/dmgfile.c
+            /tmp/libdmg-hfsplus/dmg/dmglib.c
+            /tmp/libdmg-hfsplus/dmg/filevault.c
+            /tmp/libdmg-hfsplus/dmg/io.c
+            /tmp/libdmg-hfsplus/dmg/partition.c
+            /tmp/libdmg-hfsplus/dmg/resources.c
+            /tmp/libdmg-hfsplus/dmg/udif.c
+            /tmp/libdmg-hfsplus/dmg/dmg.c
+          )
+          gcc -O2 -I/tmp/libdmg-hfsplus/includes -Wno-implicit-function-declaration -Wno-incompatible-pointer-types -Wno-int-conversion "${HFS_SRCS[@]}" "${DMG_SRCS[@]}" -lz -o /tmp/dmg-bin
+          gcc -O2 -I/tmp/libdmg-hfsplus/includes -Wno-implicit-function-declaration -Wno-incompatible-pointer-types -Wno-int-conversion "${HFS_SRCS[@]}" /tmp/libdmg-hfsplus/hfs/hfs.c -lz -o /tmp/hfsplus-bin
+          sudo install -m 0755 /tmp/dmg-bin /usr/local/bin/dmg
+          sudo install -m 0755 /tmp/hfsplus-bin /usr/local/bin/hfsplus
           curl -fsSL "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz" -o /tmp/rcodesign.tar.gz
           tar -xzf /tmp/rcodesign.tar.gz -C /tmp
-          sudo cp /tmp/apple-codesign-0.29.0-x86_64-unknown-linux-musl/rcodesign /usr/local/bin/rcodesign
+          sudo install -m 0755 /tmp/apple-codesign-0.29.0-x86_64-unknown-linux-musl/rcodesign /usr/local/bin/rcodesign
           rcodesign --version
           dmg >/dev/null 2>&1 || true
           hfsplus >/dev/null 2>&1 || true
+          which mkfs.hfsplus
       - name: Build unpackaged macOS arm64 bundle
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
