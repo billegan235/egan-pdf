@@ -64,6 +64,27 @@ function fileHashInfo(filePath, urlName) {
   };
 }
 
+function clearMountedFinderInfo(mountedAppPath) {
+  const py = [
+    "import os, sys",
+    "app_root = sys.argv[1]",
+    "zeros = b'\\x00' * 32",
+    "cleared = 0",
+    "for dirpath, dirnames, filenames in os.walk(app_root, followlinks=False):",
+    "    dirnames[:] = [d for d in dirnames if not os.path.islink(os.path.join(dirpath, d))]",
+    "    for p in [dirpath] + [os.path.join(dirpath, f) for f in filenames]:",
+    "        if os.path.islink(p):",
+    "            continue",
+    "        os.setxattr(p, 'osx.com.apple.FinderInfo', zeros)",
+    "        val = os.getxattr(p, 'osx.com.apple.FinderInfo')",
+    "        assert val == zeros, f'FinderInfo not cleared on {p}: {val!r}'",
+    "        assert 'osx.com.apple.FinderInfo' not in os.listxattr(p), f'FinderInfo still listed on {p}'",
+    "        cleared += 1",
+    "print(f'[package-mac-linux] Zeroed osx.com.apple.FinderInfo on {cleared} entries.')",
+  ].join("\n");
+  execFileSync("sudo", ["python3", "-c", py, mountedAppPath], { stdio: "inherit" });
+}
+
 function populateViaKernelMount(rawHfs, appBundlePath, appBundleName) {
   const mntDir = "/mnt/dmg";
   execFileSync("sudo", ["mkdir", "-p", mntDir], { stdio: "inherit" });
@@ -73,14 +94,24 @@ function populateViaKernelMount(rawHfs, appBundlePath, appBundleName) {
   if (mountRes.status !== 0) {
     return false;
   }
+  let ok = false;
   try {
     execFileSync("sudo", ["cp", "-a", appBundlePath, `${mntDir}/`], { stdio: "inherit" });
     execFileSync("sudo", ["ln", "-s", "/Applications", `${mntDir}/Applications`], {
       stdio: "inherit",
     });
+    clearMountedFinderInfo(`${mntDir}/${appBundleName}`);
     execFileSync("sync", [], { stdio: "inherit" });
+    ok = true;
+  } catch (err) {
+    console.warn(
+      `[package-mac-linux] Kernel hfsplus populate/FinderInfo strip failed; will fall back to userspace hfsplus: ${err instanceof Error ? err.message : String(err)}`
+    );
   } finally {
     execFileSync("sudo", ["umount", mntDir], { stdio: "inherit" });
+  }
+  if (!ok) {
+    return false;
   }
   console.log(`[package-mac-linux] Populated ${appBundleName} via kernel hfsplus mount.`);
   return true;
@@ -147,6 +178,7 @@ function main() {
 
   if (!populateViaKernelMount(rawHfs, appBundlePath, appBundleName)) {
     console.log("[package-mac-linux] Kernel hfsplus mount unavailable; falling back to userspace hfsplus.");
+    execFileSync("mkfs.hfsplus", ["-v", appName, rawHfs], { stdio: "inherit" });
     populateViaUserspaceHfsplus(rawHfs, appBundlePath, appBundleName);
   }
 
