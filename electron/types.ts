@@ -460,4 +460,9 @@ export interface ClearPdfBridge {
       error?: string;
     }>;
   };
+  esign: {
+    openStudio: (
+      payload?: { filename: string; bytes: Uint8Array } | null
+    ) => Promise<{ ok: boolean; error?: string }>;
+  };
 }

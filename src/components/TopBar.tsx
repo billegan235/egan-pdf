@@ -3,6 +3,7 @@ import {
   Building2,
   ChevronDown,
   FilePlus2,
+  FileSignature,
   FolderOpen,
   Inbox,
   Layers,
@@ -69,6 +70,8 @@ interface TopBarProps {
   onEmail: () => void;
   onPrint: () => void;
   isPrinting?: boolean;
+  onSendESign?: () => void;
+  isSendingESign?: boolean;
   showOutlook: boolean;
   outlookConnected: boolean;
   onToggleOutlook: () => void;
@@ -124,6 +127,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onEmail,
   onPrint,
   isPrinting = false,
+  onSendESign,
+  isSendingESign = false,
   showOutlook,
   outlookConnected,
   onToggleOutlook,
@@ -247,9 +252,9 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   return (
     <>
-      <header className="h-12 shrink-0 bg-[#0c1f33] border-b-2 border-[#c4a265] px-2.5 flex items-center justify-between gap-1.5 select-none overflow-hidden text-[#fffaf3]">
+      <header className="min-h-12 py-1.5 shrink-0 bg-[#0c1f33] border-b-2 border-[#c4a265] px-2 flex flex-wrap items-center justify-between gap-1.5 select-none text-[#fffaf3]">
         {/* Left: Brand Logo, AI, Open, Save, Encompass */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1 min-w-0">
           <img
             src="./efg-logo.png"
             alt="Egan Financial Group"
@@ -381,11 +386,23 @@ export const TopBar: React.FC<TopBarProps> = ({
               <span>Outlook</span>
             </button>
           )}
+
+          {!hasDocument && onSendESign && (
+            <button
+              onClick={onSendESign}
+              disabled={isSendingESign}
+              title="Open DocuEgan E-Sign Studio (⌘⇧E)"
+              className="h-8 px-2 flex items-center gap-1.5 bg-[#16304a] hover:bg-[#1e3f60] disabled:opacity-50 border border-[#c4a265]/45 text-[#fffaf3] text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer"
+            >
+              <FileSignature className="w-3.5 h-3.5 text-[#c4a265] shrink-0" />
+              <span>E-Sign</span>
+            </button>
+          )}
         </div>
 
         {/* Center: Navigation, Zoom & Prominent Undo/Redo */}
         {hasDocument ? (
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-1 min-w-0">
             <div
               className="hidden 2xl:block text-xs text-[#cfc4b3] truncate max-w-44 mr-1"
               title={documentName}
@@ -472,9 +489,9 @@ export const TopBar: React.FC<TopBarProps> = ({
           </div>
         )}
 
-        {/* Right: Pages / Grid, Markup, Tools Menu */}
+        {/* Right: Pages / Grid, Markup, E-Sign, Tools Menu */}
         {hasDocument ? (
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-1 min-w-0">
             <div className="h-8 flex items-center bg-[#16304a] border border-[#c4a265]/35 overflow-hidden divide-x divide-[#c4a265]/25 shrink-0">
               <button
                 onClick={onToggleThumbnails}
@@ -505,7 +522,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             <button
               onClick={onToggleAnnotateBar}
               title="Show / Hide Markup Bar (Highlight, Shapes, Text, Sign, Redact)"
-              className={`h-8 px-2 flex items-center gap-1.5 border text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
+              className={`h-8 px-2 flex items-center gap-1 border text-xs font-medium leading-none whitespace-nowrap shrink-0 transition cursor-pointer ${
                 showAnnotateBar
                   ? "bg-[#c4a265]/25 text-[#f3dfb8] border-[#c4a265]"
                   : "bg-[#16304a] hover:bg-[#1e3f60] border-[#c4a265]/35 text-[#fffaf3]"
@@ -514,6 +531,18 @@ export const TopBar: React.FC<TopBarProps> = ({
               <PenTool className="w-3.5 h-3.5 text-[#c4a265] shrink-0" />
               <span>Markup</span>
             </button>
+
+            {onSendESign && (
+              <button
+                onClick={onSendESign}
+                disabled={isSendingESign}
+                title="Send Current PDF for E-Sign in DocuEgan Studio (⌘⇧E)"
+                className="h-8 px-2 flex items-center gap-1 bg-[#2f5d50] hover:bg-[#244a3f] disabled:opacity-50 border border-[#c4a265]/55 text-[#fffaf3] text-xs font-semibold leading-none whitespace-nowrap shrink-0 transition cursor-pointer"
+              >
+                <FileSignature className="w-3.5 h-3.5 text-[#f3dfb8] shrink-0" />
+                <span>{isSendingESign ? "Opening…" : "E-Sign"}</span>
+              </button>
+            )}
 
             <button
               ref={toolsButtonRef}
@@ -612,7 +641,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             )}
           </div>
         ) : (
-          <div className="flex items-center justify-end w-28 shrink-0">
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
             {onOpenSafetyModal && (
               <button
                 onClick={onOpenSafetyModal}
@@ -707,6 +736,21 @@ export const TopBar: React.FC<TopBarProps> = ({
             <Mail className="w-3.5 h-3.5 text-[#85602e]" />
             <span>Email PDF…</span>
           </button>
+          {onSendESign && (
+            <button
+              onClick={() => {
+                setOpenMenu(null);
+                onSendESign();
+              }}
+              className="w-full px-3 py-2 hover:bg-[#ede6d9] flex items-center justify-between text-[#2f5d50] font-semibold cursor-pointer"
+            >
+              <span className="flex items-center gap-2">
+                <FileSignature className="w-3.5 h-3.5 text-[#2f5d50]" />
+                <span>Send for E-Sign…</span>
+              </span>
+              <span className="text-[10px] text-[#6b6459]">⌘⇧E</span>
+            </button>
+          )}
         </div>
       )}
 
@@ -771,6 +815,22 @@ export const TopBar: React.FC<TopBarProps> = ({
             <Mail className="w-4 h-4 text-[#85602e] shrink-0" />
             <div className="font-semibold text-[#1c1915]">Email PDF…</div>
           </button>
+
+          {onSendESign && (
+            <button
+              onClick={() => {
+                setOpenMenu(null);
+                onSendESign();
+              }}
+              className="w-full px-3 py-2 hover:bg-[#ede6d9] flex items-start gap-2.5 text-left cursor-pointer"
+            >
+              <FileSignature className="w-4 h-4 text-[#2f5d50] mt-0.5 shrink-0" />
+              <div>
+                <div className="font-semibold text-[#1c1915]">DocuEgan E-Sign Studio…</div>
+                <div className="text-[11px] text-[#6b6459]">Send for borrower e-signatures (⌘⇧E)</div>
+              </div>
+            </button>
+          )}
 
           {onOpenSafetyModal && (
             <button

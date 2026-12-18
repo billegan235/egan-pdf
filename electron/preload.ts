@@ -196,6 +196,11 @@ const bridge: ClearPdfBridge = {
       currentSummary?: string;
     }) => ipcRenderer.invoke("outlook:draft-with-ai", payload),
   },
+
+  esign: {
+    openStudio: (payload?: { filename: string; bytes: Uint8Array } | null) =>
+      ipcRenderer.invoke("esign:open-studio", payload ?? null),
+  },
 };
 
 contextBridge.exposeInMainWorld("clearPdf", bridge);

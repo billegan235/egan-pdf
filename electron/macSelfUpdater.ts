@@ -207,7 +207,7 @@ export function applyStagedMacUpdate(
     'mv "$TARGET" "$BACKUP"',
     'if /usr/bin/ditto "$STAGED" "$TARGET"; then',
     '  rm -rf "$BACKUP" "$STAGING_DIR"',
-    '  /usr/bin/xattr -dr com.apple.quarantine "$TARGET" 2>/dev/null || true',
+    '  /usr/bin/xattr -cr "$TARGET" 2>/dev/null || true',
     '  if [ "$RELAUNCH" = "1" ]; then',
     '    /usr/bin/open -n "$TARGET"',
     "  fi",

@@ -226,6 +226,8 @@ export function App() {
     options?: PrintWindowOptions;
   } | null>(null);
   const printingRef = useRef(false);
+  const [isSendingESign, setIsSendingESign] = useState(false);
+  const sendingESignRef = useRef(false);
 
   // PDF Safety Shield & Trusted Sender verification state
   const [safetySettings, setSafetySettings] = useState<PdfSafetySettings>(() =>
@@ -1436,6 +1438,44 @@ export function App() {
     setShowEmailDraftModal(true);
   }, []);
 
+  const handleSendToESign = useCallback(async () => {
+    if (!window.clearPdf?.esign) {
+      notify("DocuEgan E-Sign Studio is available in the Egan PDF desktop app.", true);
+      return;
+    }
+    if (sendingESignRef.current) return;
+    const tab = activeTabIdRef.current
+      ? tabsRef.current.find((t) => t.id === activeTabIdRef.current)
+      : null;
+    if (!tab || tab.pages.length === 0) {
+      const res = await window.clearPdf.esign.openStudio(null);
+      if (!res.ok) notify(res.error || "Could not open DocuEgan E-Sign Studio.", true);
+      return;
+    }
+    sendingESignRef.current = true;
+    setIsSendingESign(true);
+    try {
+      const bytes = await buildPdfBytes(tab.sources, tab.pages, {
+        flatten: flattenOnSave,
+        rasterizeRedactedPage: (p) => rasterizePageForRedactionOrExport(tab.sources, p, 2.0),
+      });
+      const res = await window.clearPdf.esign.openStudio({
+        filename: tab.documentName || "Document.pdf",
+        bytes,
+      });
+      if (!res.ok) {
+        notify(res.error || "Could not open DocuEgan E-Sign Studio.", true);
+      } else {
+        notify("Opened DocuEgan E-Sign Studio with your PDF ready to tag & send.");
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not stage PDF for E-Sign.", true);
+    } finally {
+      sendingESignRef.current = false;
+      setIsSendingESign(false);
+    }
+  }, [flattenOnSave, notify]);
+
   const handlePrint = useCallback(() => {
     const tab = activeTabIdRef.current
       ? tabsRef.current.find((t) => t.id === activeTabIdRef.current)
@@ -2412,6 +2452,9 @@ export function App() {
         case "email":
           handleEmail();
           break;
+        case "send-esign":
+          void handleSendToESign();
+          break;
         case "print":
           void handlePrint();
           break;
@@ -2485,6 +2528,7 @@ export function App() {
     handleSave,
     handleSaveAs,
     handleEmail,
+    handleSendToESign,
     handlePrint,
     handleUndo,
     handleRedo,
@@ -2902,6 +2946,8 @@ export function App() {
         onEmail={handleEmail}
         onPrint={() => void handlePrint()}
         isPrinting={isPrinting}
+        onSendESign={() => void handleSendToESign()}
+        isSendingESign={isSendingESign}
         showOutlook={showOutlookDrawer}
         outlookConnected={outlookStatus.connected}
         onToggleOutlook={() => {
@@ -3225,9 +3271,6 @@ export function App() {
               activeTool={activeTool}
               activeStamp={activeStamp}
               flattenOnSave={flattenOnSave}
-              canUndo={undoStack.length > 0}
-              undoCount={undoStack.length}
-              onUndo={handleUndo}
               onSetActiveTool={setActiveTool}
               onToggleFlattenOnSave={() => setFlattenOnSave((v) => !v)}
               onOpenStampModal={() => setShowStampModal(true)}

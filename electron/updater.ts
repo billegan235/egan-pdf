@@ -257,14 +257,16 @@ export async function downloadUpdate(): Promise<void> {
           downloadUrl: targetRelease.dmgUrl,
           message: `Egan PDF v${staged.version} is ready to install.`,
         });
-      } catch {
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        console.warn("[updater] macOS auto-download failed:", reason);
         setStatus({
           state: "available",
           currentVersion: app.getVersion(),
           version: targetRelease.version,
           manualOnly: true,
           downloadUrl: targetRelease.dmgUrl,
-          message: "Auto-download failed — click to download the macOS installer.",
+          message: `Auto-download failed (${reason.slice(0, 80)}) — click to download the macOS installer.`,
         });
       } finally {
         macDownloadPromise = null;

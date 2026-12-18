@@ -82,6 +82,11 @@ const windowCopyCutState = new Map<number, { canCopy: boolean; canCut: boolean }
 let lastFocusedWindowId: number | null = null;
 const startupPendingPaths: string[] = [];
 
+const HUB_ESIGN_ORIGIN = "https://hub.billegan.com";
+const HUB_ESIGN_URL = "https://hub.billegan.com/hub/esign";
+let esignWindow: BrowserWindow | null = null;
+let pendingEsignPdf: { filename: string; bytes: Uint8Array } | null = null;
+
 const encompassClient = new EncompassApiClient();
 const aiLiveManager = new AiLiveSessionManager();
 
@@ -368,6 +373,11 @@ function buildAppMenu(): void {
         {
           label: "Email PDF…",
           click: () => sendMenuCommand("email"),
+        },
+        {
+          label: "Send for E-Sign…",
+          accelerator: "CmdOrCtrl+Shift+E",
+          click: () => sendMenuCommand("send-esign"),
         },
         {
           label: "Print…",
@@ -1544,5 +1554,92 @@ function registerIpcHandlers(): void {
       _event,
       payload: { instructions: string; documentName?: string; currentSummary?: string }
     ) => draftEmailWithAi(payload)
+  );
+
+  // DocuEgan E-Sign Studio window & PDF preloading bridge
+  ipcMain.handle("esign:consume-pending-pdf", (event) => {
+    if (!esignWindow || esignWindow.isDestroyed()) return null;
+    if (event.sender !== esignWindow.webContents) return null;
+    if (!event.sender.getURL().startsWith(HUB_ESIGN_URL)) return null;
+    const payload = pendingEsignPdf;
+    pendingEsignPdf = null;
+    return payload;
+  });
+
+  ipcMain.handle(
+    "esign:open-studio",
+    async (
+      _event,
+      payload?: { filename: string; bytes: Uint8Array } | null
+    ): Promise<{ ok: boolean; error?: string }> => {
+      try {
+        if (payload?.bytes && payload.bytes.byteLength > 0) {
+          pendingEsignPdf = {
+            filename: path.basename(payload.filename || "Document.pdf") || "Document.pdf",
+            bytes: new Uint8Array(Buffer.from(payload.bytes)),
+          };
+        }
+
+        if (esignWindow && !esignWindow.isDestroyed()) {
+          if (esignWindow.isMinimized()) esignWindow.restore();
+          esignWindow.focus();
+          if (esignWindow.webContents.getURL().startsWith(HUB_ESIGN_URL) && pendingEsignPdf) {
+            const toSend = pendingEsignPdf;
+            pendingEsignPdf = null;
+            esignWindow.webContents.send("esign:pdf-ready", toSend);
+          } else {
+            void esignWindow.loadURL(HUB_ESIGN_URL);
+          }
+          return { ok: true };
+        }
+
+        const win = new BrowserWindow({
+          width: 1340,
+          height: 880,
+          minWidth: 960,
+          minHeight: 680,
+          title: "DocuEgan E-Sign Studio",
+          backgroundColor: "#f6f1e8",
+          webPreferences: {
+            partition: "persist:egan-hub",
+            preload: path.join(__dirname, "preloadEsign.js"),
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true,
+          },
+        });
+        esignWindow = win;
+
+        win.webContents.setWindowOpenHandler(({ url }) => {
+          if (/^https:\/\//i.test(url)) {
+            void shell.openExternal(url);
+          }
+          return { action: "deny" };
+        });
+
+        win.webContents.on("will-navigate", (event, targetUrl) => {
+          if (targetUrl.startsWith(HUB_ESIGN_ORIGIN)) return;
+          event.preventDefault();
+          if (/^https:\/\//i.test(targetUrl)) {
+            void shell.openExternal(targetUrl);
+          }
+        });
+
+        win.on("closed", () => {
+          if (esignWindow === win) {
+            esignWindow = null;
+            pendingEsignPdf = null;
+          }
+        });
+
+        await win.loadURL(HUB_ESIGN_URL);
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : "Could not open DocuEgan E-Sign Studio.",
+        };
+      }
+    }
   );
 }
