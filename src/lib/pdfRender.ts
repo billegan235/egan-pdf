@@ -4,6 +4,14 @@ import { PDFDocument } from "pdf-lib";
 import type { PageAnnotation, PageRef, SourceAsset } from "../types/pdf";
 import { enhanceScanImageData, isBlankImageData, type ScanEnhanceOptions } from "./imageOps";
 import { buildPdfBytes, getEffectivePageSize, nextId, normalizeRotation } from "./pdfEngine";
+import {
+  classifyLinkDestination,
+  computeTextItemSlicePdfRect,
+  extractPlainTextUrls,
+  rectsOverlapSignificantly,
+  resolvePdfRectToNormalizedBox,
+  type PdfPageLink,
+} from "./pdfLinks";
 import { getPrintDpiScale, getPrintImageFormat, isLandscapePage } from "./printHelper";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -252,6 +260,176 @@ export async function renderTextLayerToDiv(
     textLayer.cancel();
     container.replaceChildren();
   }
+}
+
+interface RawLinkAnnotation {
+  id?: string;
+  subtype?: string;
+  rect?: number[];
+  url?: string;
+  unsafeUrl?: string;
+  dest?: string | unknown[] | null;
+  action?: string;
+}
+
+/**
+ * Extracts clickable PDF link annotations (external web URLs and internal page jumps)
+ * plus plain-text URLs rendered inside the page text layer.
+ */
+export async function extractPageLinks(
+  source: SourceAsset | undefined,
+  pageRef: PageRef,
+  options?: { isCancelled?: () => boolean }
+): Promise<PdfPageLink[]> {
+  if (!source || source.kind !== "pdf" || pageRef.enhancedImageBytes) {
+    return [];
+  }
+
+  const proxy = await getPdfProxy(source);
+  if (options?.isCancelled?.()) return [];
+
+  const pdfPage = await proxy.getPage(pageRef.sourcePageIndex + 1);
+  if (options?.isCancelled?.()) return [];
+
+  const totalRot = normalizeRotation(pageRef.baseRotation + pageRef.rotationDelta);
+  const viewport = pdfPage.getViewport({ scale: 1, rotation: totalRot });
+  const results: PdfPageLink[] = [];
+
+  try {
+    const rawAnns = (await pdfPage.getAnnotations({ intent: "display" })) as RawLinkAnnotation[];
+    if (options?.isCancelled?.()) return [];
+
+    for (let i = 0; i < rawAnns.length; i++) {
+      const ann = rawAnns[i];
+      if (ann?.subtype !== "Link" || !Array.isArray(ann.rect)) continue;
+      const box = resolvePdfRectToNormalizedBox(ann.rect, viewport);
+      if (!box) continue;
+
+      const rawUrl =
+        typeof ann.url === "string" && ann.url.trim()
+          ? ann.url
+          : typeof ann.unsafeUrl === "string" && ann.unsafeUrl.trim()
+            ? ann.unsafeUrl
+            : "";
+
+      if (rawUrl) {
+        const cls = classifyLinkDestination(rawUrl);
+        results.push({
+          id: ann.id || `lnk-ann-${i}`,
+          kind: "external",
+          ...box,
+          url: cls.allowed ? cls.normalizedUrl : undefined,
+          blocked: !cls.allowed,
+          suspicious: cls.suspicious,
+          warningReason: cls.reason,
+          label: cls.allowed
+            ? `Open ${cls.normalizedUrl}`
+            : `Blocked link: ${cls.reason || "Unsafe link"}`,
+        });
+        continue;
+      }
+
+      if (ann.dest) {
+        try {
+          const explicitDest =
+            typeof ann.dest === "string" ? await proxy.getDestination(ann.dest) : ann.dest;
+          if (Array.isArray(explicitDest) && explicitDest.length > 0) {
+            const ref = explicitDest[0];
+            let targetIdx: number | null = null;
+            if (typeof ref === "number" && Number.isFinite(ref)) {
+              targetIdx = ref;
+            } else if (ref && typeof ref === "object") {
+              targetIdx = await proxy.getPageIndex(
+                ref as Parameters<pdfjsLib.PDFDocumentProxy["getPageIndex"]>[0]
+              );
+            }
+            if (targetIdx !== null && targetIdx >= 0 && targetIdx < proxy.numPages) {
+              results.push({
+                id: ann.id || `lnk-dest-${i}`,
+                kind: "internal",
+                ...box,
+                targetSourcePageIndex: targetIdx,
+                label: `Jump to page ${targetIdx + 1}`,
+              });
+            }
+          }
+        } catch {
+          // Ignore malformed PDF destinations
+        }
+        continue;
+      }
+
+      if (
+        ann.action === "NextPage" ||
+        ann.action === "PrevPage" ||
+        ann.action === "FirstPage" ||
+        ann.action === "LastPage"
+      ) {
+        const curIdx = pageRef.sourcePageIndex;
+        const targetIdx =
+          ann.action === "FirstPage"
+            ? 0
+            : ann.action === "LastPage"
+              ? proxy.numPages - 1
+              : ann.action === "NextPage"
+                ? Math.min(proxy.numPages - 1, curIdx + 1)
+                : Math.max(0, curIdx - 1);
+        results.push({
+          id: ann.id || `lnk-act-${i}`,
+          kind: "internal",
+          ...box,
+          targetSourcePageIndex: targetIdx,
+          label: `Jump to page ${targetIdx + 1}`,
+        });
+      }
+    }
+  } catch {
+    // Continue gracefully if annotations cannot be parsed
+  }
+
+  if (options?.isCancelled?.()) return [];
+
+  try {
+    const textContent = await pdfPage.getTextContent();
+    if (options?.isCancelled?.()) return [];
+    let autoCount = 0;
+    for (const item of textContent.items) {
+      if (!("str" in item) || !item.str || !Array.isArray(item.transform)) continue;
+      const matches = extractPlainTextUrls(item.str);
+      if (matches.length === 0) continue;
+      for (const m of matches) {
+        const pdfRect = computeTextItemSlicePdfRect(
+          item.transform,
+          typeof item.width === "number" ? item.width : 0,
+          typeof item.height === "number" ? item.height : 0,
+          item.str.length,
+          m.start,
+          m.end
+        );
+        if (!pdfRect) continue;
+        const box = resolvePdfRectToNormalizedBox(pdfRect, viewport);
+        if (!box) continue;
+        if (results.some((existing) => rectsOverlapSignificantly(existing, box))) continue;
+        const cls = classifyLinkDestination(m.raw);
+        results.push({
+          id: `lnk-txt-${autoCount++}`,
+          kind: "external",
+          ...box,
+          url: cls.allowed ? cls.normalizedUrl : undefined,
+          blocked: !cls.allowed,
+          suspicious: cls.suspicious,
+          warningReason: cls.reason,
+          label: cls.allowed
+            ? `Open ${cls.normalizedUrl}`
+            : `Blocked link: ${cls.reason || "Unsafe link"}`,
+        });
+      }
+    }
+  } catch {
+    // Ignore text scan errors
+  }
+
+  return results;
 }
 
 export async function paintAnnotationsOnCanvas(

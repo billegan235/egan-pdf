@@ -26,7 +26,8 @@ import type { RecentFileEntry, SavedStamp } from "../../electron/types";
 import { EGAN_TAB_DRAG_MIME } from "../lib/tabManager";
 import type { ActiveTool, PageAnnotation, PageRef, SourceAsset } from "../types/pdf";
 import { getEffectivePageSize, nextId } from "../lib/pdfEngine";
-import { renderBasePageToCanvas, renderTextLayerToDiv } from "../lib/pdfRender";
+import type { PdfPageLink } from "../lib/pdfLinks";
+import { extractPageLinks, renderBasePageToCanvas, renderTextLayerToDiv } from "../lib/pdfRender";
 import {
   clampZoomScale,
   computeAnchoredScroll,
@@ -118,6 +119,8 @@ interface PageCanvasProps {
   onDeleteAnnotation: (pageId: string, annId: string) => void;
   onCopyAnnotation: (pageId: string, ann: PageAnnotation) => void;
   onOpenStampModal: () => void;
+  disableLinks?: boolean;
+  onActivateLink?: (page: PageRef, link: PdfPageLink) => void;
   registerPageEl: (pageNumber: number, el: HTMLDivElement | null) => void;
 }
 
@@ -139,6 +142,8 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
   onDeleteAnnotation,
   onCopyAnnotation,
   onOpenStampModal,
+  disableLinks = false,
+  onActivateLink,
   registerPageEl,
 }) => {
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -147,8 +152,10 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
   const editingInputRef = useRef<HTMLInputElement>(null);
   const didDragMoveRef = useRef(false);
   const wasSelectedOnDownRef = useRef(false);
+  const linkDownPosRef = useRef<{ x: number; y: number } | null>(null);
   const [isVisible, setIsVisible] = useState(pageNumber <= 2);
   const [renderError, setRenderError] = useState<string | null>(null);
+  const [pageLinks, setPageLinks] = useState<PdfPageLink[]>([]);
 
   const [drawBox, setDrawBox] = useState<{
     startX: number;
@@ -279,6 +286,25 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
       cancelled = true;
     };
   }, [isVisible, renderKey, sources, page, settledWidthPx, settledHeightPx]);
+
+  useEffect(() => {
+    if (!isVisible || disableLinks || page.enhancedImageBytes) {
+      setPageLinks([]);
+      return;
+    }
+    const source = sources.get(page.sourceId);
+    let cancelled = false;
+    void extractPageLinks(source, page, { isCancelled: () => cancelled })
+      .then((links) => {
+        if (!cancelled) setPageLinks(links);
+      })
+      .catch(() => {
+        if (!cancelled) setPageLinks([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isVisible, disableLinks, renderKey, sources, page]);
 
   const toNorm = (clientX: number, clientY: number) => {
     const rect = wrapperRef.current!.getBoundingClientRect();
@@ -543,6 +569,40 @@ const PageCanvasView: React.FC<PageCanvasProps> = ({
           transformOrigin: "0 0",
         }}
       />
+
+      {/* Clickable PDF Hyperlinks Overlay (external web URLs & internal page jumps) */}
+      {!disableLinks && activeTool === "select" && pageLinks.length > 0 && onActivateLink && (
+        <div className="absolute inset-0 pointer-events-none z-[4]">
+          {pageLinks.map((link) => (
+            <button
+              key={link.id}
+              type="button"
+              style={{
+                left: `${link.x * 100}%`,
+                top: `${link.y * 100}%`,
+                width: `${link.width * 100}%`,
+                height: `${link.height * 100}%`,
+              }}
+              title={link.label}
+              aria-label={link.label}
+              onMouseDown={(e) => {
+                if (e.button === 0) {
+                  linkDownPosRef.current = { x: e.clientX, y: e.clientY };
+                }
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                const down = linkDownPosRef.current;
+                linkDownPosRef.current = null;
+                if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) return;
+                if (window.getSelection()?.toString().trim()) return;
+                onActivateLink(page, link);
+              }}
+              className="absolute pointer-events-auto cursor-pointer bg-transparent hover:bg-[#c4a265]/25 hover:ring-1 hover:ring-[#0c1f33]/45 focus:outline-none focus:ring-2 focus:ring-[#c4a265] transition-colors"
+            />
+          ))}
+        </div>
+      )}
 
       {/* SVG Layer for Lines */}
       {(lineAnnotations.length > 0 || (drawBox && activeTool === "line")) && (
@@ -1066,6 +1126,9 @@ interface ContinuousViewerProps {
   onZoomOut?: () => void;
   onFitWidth?: () => void;
   onEffectiveFitScaleChange?: (fitScale: number) => void;
+  disableLinks?: boolean;
+  onJumpToPage?: (pageNumber: number) => void;
+  onOpenExternalLink?: (link: PdfPageLink) => void;
 }
 
 export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
@@ -1105,6 +1168,9 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
   onZoomOut,
   onFitWidth,
   onEffectiveFitScaleChange,
+  disableLinks = false,
+  onJumpToPage,
+  onOpenExternalLink,
 }) => {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const pageElMapRef = useRef<Map<number, HTMLDivElement>>(new Map());
@@ -1243,6 +1309,32 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
     if (el) pageElMapRef.current.set(pageNum, el);
     else pageElMapRef.current.delete(pageNum);
   }, []);
+
+  const handleActivatePageLink = useCallback(
+    (sourcePage: PageRef, link: PdfPageLink) => {
+      if (link.kind === "internal" && typeof link.targetSourcePageIndex === "number") {
+        let targetIdx = pages.findIndex(
+          (p) =>
+            p.sourceId === sourcePage.sourceId &&
+            p.sourcePageIndex === link.targetSourcePageIndex
+        );
+        if (targetIdx < 0 && link.targetSourcePageIndex >= 0 && link.targetSourcePageIndex < pages.length) {
+          targetIdx = link.targetSourcePageIndex;
+        }
+        if (targetIdx >= 0) {
+          const targetPageNumber = targetIdx + 1;
+          onJumpToPage?.(targetPageNumber);
+          const el = pageElMapRef.current.get(targetPageNumber);
+          if (el) {
+            el.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
+        }
+        return;
+      }
+      onOpenExternalLink?.(link);
+    },
+    [pages, onJumpToPage, onOpenExternalLink]
+  );
 
   useEffect(() => {
     const el = scrollContainerRef.current;
@@ -1794,6 +1886,8 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
               onDeleteAnnotation={onDeleteAnnotation}
               onCopyAnnotation={onCopyAnnotation}
               onOpenStampModal={onOpenStampModal}
+              disableLinks={disableLinks}
+              onActivateLink={handleActivatePageLink}
               registerPageEl={registerPageEl}
             />
           ))

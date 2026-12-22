@@ -309,6 +309,7 @@ export interface ClearPdfBridge {
     files: Array<{ name: string; bytes: Uint8Array }>
   ) => Promise<{ ok: boolean; canceled?: boolean; folderPath?: string; count?: number; error?: string }>;
   emailPdf: (filename: string, bytes: Uint8Array) => Promise<{ ok: boolean; error?: string }>;
+  openExternalUrl: (url: string) => Promise<{ ok: boolean; error?: string }>;
   getPrinters: () => Promise<{
     ok: boolean;
     platform: string;

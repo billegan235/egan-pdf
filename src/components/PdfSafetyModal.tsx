@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import {
   AlertTriangle,
+  ExternalLink,
   Link2,
   Loader2,
   Plus,
@@ -10,6 +11,7 @@ import {
   UserCheck,
   X,
 } from "lucide-react";
+import { classifyLinkDestination } from "../lib/pdfLinks";
 import type { PdfSecurityReport } from "../lib/pdfSecurityScanner";
 import {
   addTrustedEntry,
@@ -29,6 +31,7 @@ interface PdfSafetyModalProps {
   disarmProgress: { done: number; total: number } | null;
   onUpdateSettings: (next: PdfSafetySettings) => void;
   onDisarm?: () => void;
+  onOpenLink?: (url: string, suspicious: boolean, reason?: string) => void;
   onClose: () => void;
 }
 
@@ -41,6 +44,7 @@ export const PdfSafetyModal: React.FC<PdfSafetyModalProps> = ({
   disarmProgress,
   onUpdateSettings,
   onDisarm,
+  onOpenLink,
   onClose,
 }) => {
   const [entryInput, setEntryInput] = useState("");
@@ -248,21 +252,45 @@ export const PdfSafetyModal: React.FC<PdfSafetyModalProps> = ({
                     <Link2 className="w-3.5 h-3.5" />
                     <span>Embedded Links ({report.links.length})</span>
                   </div>
-                  <div className="bg-[#fffaf3] border border-[#d9d0c2] p-2 max-h-28 overflow-y-auto space-y-1">
-                    {report.links.map((lnk, i) => (
-                      <div key={`${lnk.url}-${i}`} className="text-[11px]">
-                        <span
-                          className={`font-mono break-all select-text ${
-                            lnk.suspicious ? "text-[#8f3d32] font-semibold" : "text-[#1c1915]"
-                          }`}
+                  <div className="bg-[#fffaf3] border border-[#d9d0c2] p-2 max-h-28 overflow-y-auto space-y-1.5">
+                    {report.links.map((lnk, i) => {
+                      const cls = classifyLinkDestination(lnk.url);
+                      return (
+                        <div
+                          key={`${lnk.url}-${i}`}
+                          className="text-[11px] flex items-start justify-between gap-2"
                         >
-                          {lnk.url}
-                        </span>
-                        {lnk.reason && (
-                          <span className="ml-1.5 text-[10px] text-[#8f3d32]">— {lnk.reason}</span>
-                        )}
-                      </div>
-                    ))}
+                          <div className="min-w-0">
+                            <span
+                              className={`font-mono break-all select-text ${
+                                lnk.suspicious || !cls.allowed
+                                  ? "text-[#8f3d32] font-semibold"
+                                  : "text-[#1c1915]"
+                              }`}
+                            >
+                              {lnk.url}
+                            </span>
+                            {lnk.reason && (
+                              <span className="ml-1.5 text-[10px] text-[#8f3d32]">— {lnk.reason}</span>
+                            )}
+                          </div>
+                          {cls.allowed && onOpenLink ? (
+                            <button
+                              type="button"
+                              onClick={() => onOpenLink(cls.normalizedUrl, lnk.suspicious || cls.suspicious, lnk.reason || cls.reason)}
+                              className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 bg-[#f6f1e8] hover:bg-[#ede6d9] border border-[#cfc4b3] text-[#0c1f33] text-[10px] font-semibold cursor-pointer"
+                            >
+                              <span>Open</span>
+                              <ExternalLink className="w-2.5 h-2.5" />
+                            </button>
+                          ) : !cls.allowed ? (
+                            <span className="shrink-0 px-1.5 py-0.5 bg-[#f9ecea] border border-[#8f3d32]/30 text-[#8f3d32] text-[10px] font-semibold">
+                              Blocked
+                            </span>
+                          ) : null}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}

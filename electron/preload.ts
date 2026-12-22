@@ -76,6 +76,8 @@ const bridge: ClearPdfBridge = {
   emailPdf: (filename: string, bytes: Uint8Array) =>
     ipcRenderer.invoke("file:email-pdf", { filename, bytes }),
 
+  openExternalUrl: (url: string) => ipcRenderer.invoke("shell:open-external", url),
+
   getPrinters: () => ipcRenderer.invoke("print:get-printers"),
 
   printPdfDirect: (payload: PrintPdfDirectPayload) =>

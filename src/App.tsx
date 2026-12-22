@@ -47,6 +47,7 @@ import { PdfQuarantineOverlay, PdfSafetyBanner } from "./components/PdfSafetyBan
 import { PdfSafetyModal } from "./components/PdfSafetyModal";
 import { LiveAudioEngine } from "./lib/liveAudioEngine";
 import { formatPrintJobTitle } from "./lib/printHelper";
+import { classifyLinkDestination, type PdfPageLink } from "./lib/pdfLinks";
 import {
   createDisarmedReport,
   mergeSecurityReports,
@@ -1782,6 +1783,35 @@ export function App() {
     }
   }, [updateTabById, notify]);
 
+  const handleOpenExternalLink = useCallback(
+    async (link: PdfPageLink) => {
+      if (link.blocked || !link.url) {
+        notify(link.warningReason || "Blocked unsafe PDF link.", true);
+        return;
+      }
+      if (link.suspicious) {
+        const detail = link.warningReason ? `\n\nReason: ${link.warningReason}` : "";
+        const ok = window.confirm(
+          `Open this suspicious link in your browser?\n\n${link.url}${detail}`
+        );
+        if (!ok) return;
+      }
+      try {
+        if (window.clearPdf?.openExternalUrl) {
+          const res = await window.clearPdf.openExternalUrl(link.url);
+          if (!res.ok) {
+            notify(res.error || "Could not open link.", true);
+          }
+          return;
+        }
+        window.open(link.url, "_blank", "noopener,noreferrer");
+      } catch (err) {
+        notify(err instanceof Error ? err.message : "Could not open link.", true);
+      }
+    },
+    [notify]
+  );
+
   const handleOpenOutlookAttachment = useCallback(
     async (item: OutlookAttachmentItem, insertIntoCurrent: boolean) => {
       if (!window.clearPdf?.outlook) return;
@@ -3314,6 +3344,12 @@ export function App() {
               onZoomOut={handleZoomOut}
               onFitWidth={handleFitWidth}
               onEffectiveFitScaleChange={setEffectiveFitScale}
+              disableLinks={Boolean(activeTab?.securityReport?.disarmed)}
+              onJumpToPage={(pg) => {
+                updateActiveTab((tab) => ({ ...tab, currentPage: pg }));
+                setScrollToPageSignal({ pageNumber: pg, seq: Date.now() });
+              }}
+              onOpenExternalLink={(link) => void handleOpenExternalLink(link)}
             />
           </>
         )}
@@ -3573,6 +3609,22 @@ export function App() {
           disarmProgress={disarmProgress}
           onUpdateSettings={updateSafetySettings}
           onDisarm={activeTab && activeTab.pages.length > 0 ? () => void handleDisarmActiveTab() : undefined}
+          onOpenLink={(url, suspicious, reason) => {
+            const cls = classifyLinkDestination(url);
+            void handleOpenExternalLink({
+              id: "modal-link",
+              kind: "external",
+              x: 0,
+              y: 0,
+              width: 0,
+              height: 0,
+              url: cls.allowed ? cls.normalizedUrl : undefined,
+              label: url,
+              blocked: !cls.allowed,
+              suspicious: suspicious || cls.suspicious,
+              warningReason: reason || cls.reason,
+            });
+          }}
           onClose={() => setShowSafetyModal(false)}
         />
       )}

@@ -659,9 +659,9 @@ function createWindow(initialFile?: OpenFileResult): BrowserWindow {
     }
   });
 
-  // Open external links (such as Google AI Studio) only over HTTPS
+  // Open external web links in the default system browser (HTTP/HTTPS only)
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https:\/\//i.test(url)) {
+    if (/^https?:\/\//i.test(url)) {
       void shell.openExternal(url);
     }
     return { action: "deny" };
@@ -876,6 +876,24 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle("window:open-new", (_event, initialFile?: OpenFileResult) => {
     createWindow(initialFile);
+  });
+
+  ipcMain.handle("shell:open-external", async (_event, rawUrl: string) => {
+    if (typeof rawUrl !== "string") {
+      return { ok: false, error: "Invalid link address." };
+    }
+    const cleaned = rawUrl.replace(/[\r\n\0]+/g, "").trim();
+    try {
+      const parsed = new URL(cleaned);
+      const proto = parsed.protocol.toLowerCase();
+      if (proto !== "https:" && proto !== "http:" && proto !== "mailto:" && proto !== "tel:") {
+        return { ok: false, error: "Blocked unsafe link protocol." };
+      }
+      await shell.openExternal(parsed.href);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: "Could not open link address." };
+    }
   });
 
   ipcMain.on("window:close-current", (event) => {
