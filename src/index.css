@@ -5,7 +5,7 @@ body,
 #root {
   height: 100%;
   margin: 0;
-  overflow: hidden;
+  overflow: clip;
   background-color: #f6f1e8;
   color: #1c1915;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -197,6 +197,15 @@ textarea {
     height: auto;
     object-fit: contain;
   }
+}
+
+.hiddenCanvasElement {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  display: none;
 }
 
 /* Selectable PDF text overlay (pdfjs-dist v4 TextLayer) */

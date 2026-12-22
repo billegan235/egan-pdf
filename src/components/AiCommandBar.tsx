@@ -73,7 +73,7 @@ export const AiCommandBar: React.FC<AiCommandBarProps> = ({
 }) => {
   const [input, setInput] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
-  const feedEndRef = useRef<HTMLDivElement>(null);
+  const feedListRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (open) {
@@ -82,7 +82,10 @@ export const AiCommandBar: React.FC<AiCommandBarProps> = ({
   }, [open]);
 
   useEffect(() => {
-    feedEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    const feed = feedListRef.current;
+    if (feed) {
+      feed.scrollTo({ top: feed.scrollHeight, behavior: "smooth" });
+    }
   }, [entries, liveInputCaption, liveOutputCaption]);
 
   if (!open) return null;
@@ -136,7 +139,10 @@ export const AiCommandBar: React.FC<AiCommandBarProps> = ({
 
       {/* Results / Conversation Feed (expands upward above input bar) */}
       {entries.length > 0 && (
-        <div className="p-3 max-h-60 overflow-y-auto space-y-2 border-b border-[#cfc4b3] bg-[#f6f1e8]">
+        <div
+          ref={feedListRef}
+          className="p-3 max-h-60 overflow-y-auto space-y-2 border-b border-[#cfc4b3] bg-[#f6f1e8]"
+        >
           {entries.map((entry) => (
             <div
               key={entry.id}
@@ -229,7 +235,6 @@ export const AiCommandBar: React.FC<AiCommandBarProps> = ({
               )}
             </div>
           ))}
-          <div ref={feedEndRef} />
         </div>
       )}
 

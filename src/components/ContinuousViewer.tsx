@@ -1310,6 +1310,15 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
     else pageElMapRef.current.delete(pageNum);
   }, []);
 
+  const scrollPageIntoContainer = useCallback((el: HTMLElement, behavior: ScrollBehavior = "smooth") => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const containerRect = container.getBoundingClientRect();
+    const elRect = el.getBoundingClientRect();
+    const targetTop = Math.max(0, container.scrollTop + (elRect.top - containerRect.top) - 16);
+    container.scrollTo({ top: targetTop, behavior });
+  }, []);
+
   const handleActivatePageLink = useCallback(
     (sourcePage: PageRef, link: PdfPageLink) => {
       if (link.kind === "internal" && typeof link.targetSourcePageIndex === "number") {
@@ -1326,14 +1335,14 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
           onJumpToPage?.(targetPageNumber);
           const el = pageElMapRef.current.get(targetPageNumber);
           if (el) {
-            el.scrollIntoView({ behavior: "smooth", block: "start" });
+            scrollPageIntoContainer(el, "smooth");
           }
         }
         return;
       }
       onOpenExternalLink?.(link);
     },
-    [pages, onJumpToPage, onOpenExternalLink]
+    [pages, onJumpToPage, onOpenExternalLink, scrollPageIntoContainer]
   );
 
   useEffect(() => {
@@ -1378,9 +1387,9 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
     if (!scrollToPageSignal) return;
     const el = pageElMapRef.current.get(scrollToPageSignal.pageNumber);
     if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "start" });
+      scrollPageIntoContainer(el, "smooth");
     }
-  }, [scrollToPageSignal]);
+  }, [scrollToPageSignal, scrollPageIntoContainer]);
 
   // Delete selected annotation with Backspace / Delete, or Escape to exit placement tool
   useEffect(() => {
@@ -1421,7 +1430,7 @@ export const ContinuousViewer: React.FC<ContinuousViewerProps> = ({
 
   return (
     <div
-      className="relative flex-1 flex flex-col bg-[#f6f1e8] overflow-hidden"
+      className="relative flex-1 min-h-0 min-w-0 flex flex-col bg-[#f6f1e8] overflow-hidden"
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes(EGAN_TAB_DRAG_MIME)) {
           e.preventDefault();
