@@ -365,6 +365,11 @@ function buildAppMenu(): void {
           click: () => sendMenuCommand("save-as"),
         },
         {
+          label: "Save Pages as New PDF…",
+          accelerator: "CmdOrCtrl+Shift+X",
+          click: () => sendMenuCommand("save-pages"),
+        },
+        {
           label: "Save to Encompass eFolder…",
           accelerator: "CmdOrCtrl+Alt+S",
           click: () => sendMenuCommand("save-encompass"),
@@ -826,6 +831,18 @@ function writeTempPrintPdf(filename: string, bytes: Uint8Array): string {
   return target;
 }
 
+function sanitizeSaveDialogFilename(rawName: string): string {
+  const withoutPdf = path.basename(rawName || "document.pdf").replace(/\.pdf$/i, "");
+  const cleaned = withoutPdf
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f/\\?%*:|"<>]/g, "-")
+    .replace(/\s+/g, " ")
+    .replace(/^[.\s-]+|[.\s-]+$/g, "")
+    .trim();
+  const safeStem = (cleaned || "document").slice(0, 160).replace(/[.\s-]+$/g, "") || "document";
+  return `${safeStem}.pdf`;
+}
+
 function registerIpcHandlers(): void {
   ipcMain.on("app:renderer-ready", (event) => {
     const win = BrowserWindow.fromWebContents(event.sender);
@@ -1154,9 +1171,10 @@ function registerIpcHandlers(): void {
         let targetPath = payload.filePath;
         if (!targetPath) {
           const parentWin = BrowserWindow.fromWebContents(event.sender);
+          const safeSuggested = sanitizeSaveDialogFilename(payload.suggestedName || "document.pdf");
           const options: Electron.SaveDialogOptions = {
             title: "Save PDF",
-            defaultPath: payload.suggestedName || "document.pdf",
+            defaultPath: safeSuggested,
             filters: [{ name: "PDF Documents", extensions: ["pdf"] }],
           };
           const dlg = parentWin
@@ -1179,9 +1197,10 @@ function registerIpcHandlers(): void {
     async (event, payload: { bytes: Uint8Array; suggestedName?: string }) => {
       try {
         const parentWin = BrowserWindow.fromWebContents(event.sender);
+        const safeSuggested = sanitizeSaveDialogFilename(payload.suggestedName || "document.pdf");
         const options: Electron.SaveDialogOptions = {
           title: "Save PDF As",
-          defaultPath: payload.suggestedName || "document.pdf",
+          defaultPath: safeSuggested,
           filters: [{ name: "PDF Documents", extensions: ["pdf"] }],
         };
         const dlg = parentWin

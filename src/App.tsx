@@ -34,6 +34,7 @@ import { EncompassDrawer } from "./components/EncompassDrawer";
 import { OutlookDrawer } from "./components/OutlookDrawer";
 import { PageGridView } from "./components/PageGridView";
 import { PrintModal } from "./components/PrintModal";
+import { SavePagesModal } from "./components/SavePagesModal";
 import { SaveToEfolderModal } from "./components/SaveToEfolderModal";
 import { ScanCleanupModal } from "./components/ScanCleanupModal";
 import { SideBySideModal } from "./components/SideBySideModal";
@@ -47,6 +48,10 @@ import { PdfQuarantineOverlay, PdfSafetyBanner } from "./components/PdfSafetyBan
 import { PdfSafetyModal } from "./components/PdfSafetyModal";
 import { LiveAudioEngine } from "./lib/liveAudioEngine";
 import { formatPrintJobTitle } from "./lib/printHelper";
+import {
+  buildSuggestedPagesFilename,
+  selectPagesByOneBasedNumbers,
+} from "./lib/savePagesHelper";
 import { classifyLinkDestination, type PdfPageLink } from "./lib/pdfLinks";
 import {
   createDisarmedReport,
@@ -177,6 +182,10 @@ export function App() {
   const [showEmailDraftModal, setShowEmailDraftModal] = useState(false);
   const [emailDraftInitial, setEmailDraftInitial] = useState<EmailDraftInitialValues | null>(null);
   const [showSaveToEfolderModal, setShowSaveToEfolderModal] = useState(false);
+  const [showSavePagesModal, setShowSavePagesModal] = useState(false);
+  const [isSavingPages, setIsSavingPages] = useState(false);
+  const [savePagesError, setSavePagesError] = useState<string | null>(null);
+  const [pendingUploadName, setPendingUploadName] = useState<string | null>(null);
   const [lastEncompassLoan, setLastEncompassLoan] = useState<EncompassLoanSummary | null>(null);
   const [pendingCompressedUploadBytes, setPendingCompressedUploadBytes] =
     useState<Uint8Array | null>(null);
@@ -2095,20 +2104,113 @@ export function App() {
   const handleExtractSelected = useCallback(async () => {
     if (!window.clearPdf || selectedPageIds.size === 0) return;
     try {
-      const subset = pages.filter((p) => selectedPageIds.has(p.id));
+      const selectedNums = pages
+        .map((p, idx) => (selectedPageIds.has(p.id) ? idx + 1 : 0))
+        .filter((n) => n > 0);
+      const subset = selectPagesByOneBasedNumbers(pages, selectedNums);
       const bytes = await buildPdfBytes(sources, subset, {
         flatten: flattenOnSave,
         rasterizeRedactedPage: (p) => rasterizePageForRedactionOrExport(sources, p, 2.0),
       });
-      const stem = documentName.replace(/\.pdf$/i, "") || "document";
-      const res = await window.clearPdf.savePdfAs(bytes, `${stem}-extracted.pdf`);
+      const suggested = buildSuggestedPagesFilename(documentName, selectedNums, pages.length);
+      const res = await window.clearPdf.savePdfAs(bytes, suggested);
       if (res.ok) {
-        notify(`Extracted ${subset.length} page(s) to ${res.name}`);
+        notify(`Extracted ${subset.length} page(s) to ${res.name || suggested}`);
+      } else if (res.error) {
+        notify(res.error, true);
       }
     } catch (err) {
       notify(err instanceof Error ? err.message : "Extract failed", true);
     }
   }, [selectedPageIds, pages, sources, flattenOnSave, documentName, notify]);
+
+  const handleSavePagesAsPdf = useCallback(
+    async ({ pageNumbers, openInNewTab }: { pageNumbers: number[]; openInNewTab: boolean }) => {
+      const tab = activeTabIdRef.current
+        ? tabsRef.current.find((t) => t.id === activeTabIdRef.current)
+        : null;
+      if (!window.clearPdf || !tab || tab.pages.length === 0) return;
+      const subset = selectPagesByOneBasedNumbers(tab.pages, pageNumbers);
+      if (subset.length === 0) {
+        setSavePagesError("No valid pages selected.");
+        return;
+      }
+      setIsSavingPages(true);
+      setSavePagesError(null);
+      try {
+        const bytes = await buildPdfBytes(tab.sources, subset, {
+          flatten: flattenOnSave,
+          rasterizeRedactedPage: (p) => rasterizePageForRedactionOrExport(tab.sources, p, 2.0),
+        });
+        const suggested = buildSuggestedPagesFilename(tab.documentName, pageNumbers, tab.pages.length);
+        const res = await window.clearPdf.savePdfAs(bytes, suggested);
+        if (res.ok && res.path) {
+          const finalName = res.name || suggested;
+          setShowSavePagesModal(false);
+          setShowPrintModal(false);
+          notify(`Saved ${subset.length} page(s) to ${finalName}`);
+          if (openInNewTab) {
+            await openSourceAsTab(
+              {
+                name: finalName,
+                path: res.path,
+                bytes,
+                kind: "pdf",
+                mimeType: "application/pdf",
+              },
+              null,
+              { sourceLabel: "Local File" }
+            );
+          }
+        } else if (!res.canceled) {
+          const msg = res.error || "Could not save PDF.";
+          setSavePagesError(msg);
+          notify(msg, true);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Could not save PDF.";
+        setSavePagesError(msg);
+        notify(msg, true);
+      } finally {
+        setIsSavingPages(false);
+      }
+    },
+    [flattenOnSave, openSourceAsTab, notify]
+  );
+
+  const handleSavePagesToEfolder = useCallback(
+    async (pageNumbers: number[]) => {
+      const tab = activeTabIdRef.current
+        ? tabsRef.current.find((t) => t.id === activeTabIdRef.current)
+        : null;
+      if (!tab || tab.pages.length === 0) return;
+      const subset = selectPagesByOneBasedNumbers(tab.pages, pageNumbers);
+      if (subset.length === 0) {
+        setSavePagesError("No valid pages selected.");
+        return;
+      }
+      setIsSavingPages(true);
+      setSavePagesError(null);
+      try {
+        const bytes = await buildPdfBytes(tab.sources, subset, {
+          flatten: flattenOnSave,
+          rasterizeRedactedPage: (p) => rasterizePageForRedactionOrExport(tab.sources, p, 2.0),
+        });
+        const suggested = buildSuggestedPagesFilename(tab.documentName, pageNumbers, tab.pages.length);
+        setPendingCompressedUploadBytes(bytes);
+        setPendingUploadName(suggested);
+        setShowSavePagesModal(false);
+        setShowSaveToEfolderModal(true);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Could not prepare pages for eFolder.";
+        setSavePagesError(msg);
+        notify(msg, true);
+      } finally {
+        setIsSavingPages(false);
+      }
+    },
+    [flattenOnSave, notify]
+  );
 
   // Annotation mutations
   const handleAddAnnotation = useCallback(
@@ -2456,6 +2558,14 @@ export function App() {
           break;
         case "save-as":
           handleSaveAs();
+          break;
+        case "save-pages":
+          if (tabsRef.current.length === 0) {
+            notify("Open a PDF first before saving selected pages.", true);
+          } else {
+            setSavePagesError(null);
+            setShowSavePagesModal(true);
+          }
           break;
         case "save-encompass":
           if (tabsRef.current.length === 0) {
@@ -2941,6 +3051,10 @@ export function App() {
         onNewWindow={handleNewWindow}
         onSave={handleSave}
         onSaveAs={handleSaveAs}
+        onSavePages={() => {
+          setSavePagesError(null);
+          setShowSavePagesModal(true);
+        }}
         onJumpToPage={(n) => setScrollToPageSignal({ pageNumber: n, seq: Date.now() })}
         onFitWidth={handleFitWidth}
         onZoomIn={handleZoomIn}
@@ -3256,6 +3370,10 @@ export function App() {
             onDropTabAtGap={handleDropTabAtGap}
             onSplitNow={handleSplitNow}
             onExtractSelected={handleExtractSelected}
+            onOpenSavePages={() => {
+              setSavePagesError(null);
+              setShowSavePagesModal(true);
+            }}
             onJumpAndClose={(pg) => {
               setShowPageGrid(false);
               updateActiveTab((tab) => ({ ...tab, currentPage: pg }));
@@ -3286,6 +3404,10 @@ export function App() {
                 onToggleCut={handleToggleCut}
                 onSplitNow={handleSplitNow}
                 onExtractSelected={handleExtractSelected}
+                onOpenSavePages={() => {
+                  setSavePagesError(null);
+                  setShowSavePagesModal(true);
+                }}
                 onOpenPageGrid={() => setShowPageGrid(true)}
               />
             )}
@@ -3505,7 +3627,7 @@ export function App() {
 
       {showSaveToEfolderModal && pages.length > 0 && (
         <SaveToEfolderModal
-          documentName={documentName}
+          documentName={pendingUploadName || documentName}
           activeLoan={activeLoan}
           lastSelectedLoan={lastEncompassLoan}
           pendingCompressedUploadBytes={pendingCompressedUploadBytes}
@@ -3543,11 +3665,13 @@ export function App() {
           }}
           onUploadSuccess={(loan, destLabel) => {
             setPendingCompressedUploadBytes(null);
+            setPendingUploadName(null);
             notify(`Saved to ${destLabel} (${loan.borrowerName} #${loan.loanNumber})`);
           }}
           onClose={() => {
             setShowSaveToEfolderModal(false);
             setPendingCompressedUploadBytes(null);
+            setPendingUploadName(null);
           }}
         />
       )}
@@ -3663,8 +3787,27 @@ export function App() {
           error={printError}
           onPrint={(opts) => void handleExecutePrint(opts)}
           onOpenInSystemViewer={(nums) => void handleOpenInSystemPrint(nums)}
+          onSaveAsPdf={(nums) => void handleSavePagesAsPdf({ pageNumbers: nums, openInNewTab: true })}
           onClose={() => {
             if (!isPrinting) setShowPrintModal(false);
+          }}
+        />
+      )}
+
+      {showSavePagesModal && pages.length > 0 && (
+        <SavePagesModal
+          documentName={documentName}
+          totalPages={pages.length}
+          currentPage={currentPage}
+          selectedPageNumbers={pages
+            .map((p, idx) => (selectedPageIds.has(p.id) ? idx + 1 : 0))
+            .filter((n) => n > 0)}
+          busy={isSavingPages}
+          error={savePagesError}
+          onSaveAsPdf={(opts) => void handleSavePagesAsPdf(opts)}
+          onSaveToEfolder={(nums) => void handleSavePagesToEfolder(nums)}
+          onClose={() => {
+            if (!isSavingPages) setShowSavePagesModal(false);
           }}
         />
       )}

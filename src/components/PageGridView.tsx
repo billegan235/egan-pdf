@@ -36,6 +36,7 @@ interface PageGridViewProps {
   onDropTabAtGap?: (tabId: string, gapIndex: number) => void;
   onSplitNow: () => void;
   onExtractSelected: () => void;
+  onOpenSavePages: () => void;
   onJumpAndClose: (pageNumber: number) => void;
   onClose: () => void;
 }
@@ -67,6 +68,7 @@ export const PageGridView: React.FC<PageGridViewProps> = ({
   onDropTabAtGap,
   onSplitNow,
   onExtractSelected,
+  onOpenSavePages,
   onJumpAndClose,
   onClose,
 }) => {
@@ -251,6 +253,17 @@ export const PageGridView: React.FC<PageGridViewProps> = ({
             </button>
           </form>
 
+          {pages.length > 1 && (
+            <button
+              onClick={onOpenSavePages}
+              title="Save custom page range (e.g. 2–6) directly as a new PDF"
+              className="h-8 px-2.5 bg-[#0c1f33] hover:bg-[#16304a] border border-[#c4a265] text-[#fffaf3] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+            >
+              <FileOutput className="w-3.5 h-3.5 text-[#c4a265]" />
+              <span>Save Pages…</span>
+            </button>
+          )}
+
           {selectedCount > 0 && (
             <div className="h-8 flex items-center bg-[#fffaf3] border border-[#cfc4b3] overflow-hidden divide-x divide-[#cfc4b3]">
               <button
@@ -320,7 +333,7 @@ export const PageGridView: React.FC<PageGridViewProps> = ({
       {/* Helper Tip Strip */}
       <div className="shrink-0 px-4 py-1 bg-[#fffaf3] border-b border-[#d9d0c2] text-[11px] text-[#6b6459] flex items-center justify-between gap-2">
         <span>
-          Drag tiles between pages to reorder &middot; Shift-click to select a range &middot; Hover tile edges (`+`) to insert a file between pages &middot; Double-click any tile to open that page
+          Click checkboxes to pick pages &middot; Shift-click a range &middot; Ctrl/Cmd-click to add/remove &middot; Drag tiles to reorder &middot; Double-click any tile to open
         </span>
         <span className="text-[#85602e] shrink-0">Press Esc to close</span>
       </div>
@@ -457,6 +470,30 @@ export const PageGridView: React.FC<PageGridViewProps> = ({
                     className="opacity-0 group-hover:opacity-100 absolute -right-2.5 top-1/2 -translate-y-1/2 z-20 w-5 h-5 rounded-full bg-[#0c1f33] hover:bg-[#c4a265] text-[#fffaf3] hover:text-[#0c1f33] border border-[#c4a265] flex items-center justify-center shadow transition cursor-pointer"
                   >
                     <Plus className="w-3 h-3" />
+                  </button>
+
+                  {/* Top-Left Clickable Selection Checkbox (no Ctrl/Cmd key needed) */}
+                  <button
+                    type="button"
+                    aria-label={isSelected ? `Deselect Page ${index + 1}` : `Select Page ${index + 1}`}
+                    aria-pressed={isSelected}
+                    title={isSelected ? `Uncheck Page ${index + 1}` : `Check Page ${index + 1} (multi-select)`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectPage(index, {
+                        shiftKey: e.shiftKey,
+                        metaKey: true,
+                        ctrlKey: true,
+                      } as React.MouseEvent);
+                    }}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                    className={`absolute top-3.5 left-3.5 z-20 w-5 h-5 flex items-center justify-center border shadow transition cursor-pointer ${
+                      isSelected
+                        ? "bg-[#0c1f33] border-[#c4a265] text-[#c4a265] opacity-100"
+                        : "bg-[#fffaf3]/95 border-[#8a8072] text-transparent opacity-80 group-hover:opacity-100 hover:border-[#0c1f33]"
+                    }`}
+                  >
+                    <Check className="w-3.5 h-3.5" strokeWidth={3} />
                   </button>
 
                   {/* Top-Right Hover Quick Actions */}

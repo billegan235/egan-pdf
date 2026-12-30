@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
+  Check,
   FileOutput,
   FilePlus2,
   LayoutGrid,
@@ -34,6 +35,7 @@ interface ThumbnailRailProps {
   onToggleCut: (afterIndex: number) => void;
   onSplitNow: () => void;
   onExtractSelected: () => void;
+  onOpenSavePages: () => void;
   onOpenPageGrid: () => void;
 }
 
@@ -55,6 +57,7 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
   onToggleCut,
   onSplitNow,
   onExtractSelected,
+  onOpenSavePages,
   onOpenPageGrid,
 }) => {
   const scrollListRef = useRef<HTMLDivElement>(null);
@@ -367,8 +370,18 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
           </form>
         )}
 
-        {(selectedCount > 0 || cutAfterIndices.length > 0) && (
+        {(pages.length > 1 || selectedCount > 0 || cutAfterIndices.length > 0) && (
           <div className="flex flex-col gap-1.5">
+            {pages.length > 1 && (
+              <button
+                onClick={onOpenSavePages}
+                title="Save custom page range (e.g. 2–6) directly as a new PDF"
+                className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 bg-[#fffaf3] hover:bg-[#ede6d9] border border-[#c4a265] text-[#0c1f33] text-xs font-semibold transition cursor-pointer"
+              >
+                <FileOutput className="w-3.5 h-3.5 text-[#2f5d50]" />
+                <span>Save Pages…</span>
+              </button>
+            )}
             {selectedCount > 0 && (
               <button
                 onClick={onExtractSelected}
@@ -470,6 +483,29 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
                   }`}
                 >
                   <PageThumbnailCanvas page={page} sources={sources} targetWidthPx={220} />
+
+                  {/* Top-Left Clickable Selection Checkbox (no Ctrl/Cmd key needed) */}
+                  <button
+                    type="button"
+                    aria-label={isSelected ? `Deselect Page ${index + 1}` : `Select Page ${index + 1}`}
+                    aria-pressed={isSelected}
+                    title={isSelected ? `Uncheck Page ${index + 1}` : `Check Page ${index + 1} (multi-select)`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectPage(index, {
+                        shiftKey: e.shiftKey,
+                        metaKey: true,
+                        ctrlKey: true,
+                      } as React.MouseEvent);
+                    }}
+                    className={`absolute top-3 left-3 z-10 w-5 h-5 flex items-center justify-center border shadow transition cursor-pointer ${
+                      isSelected
+                        ? "bg-[#0c1f33] border-[#c4a265] text-[#c4a265] opacity-100"
+                        : "bg-[#fffaf3]/95 border-[#8a8072] text-transparent opacity-0 group-hover:opacity-100 hover:border-[#0c1f33]"
+                    }`}
+                  >
+                    <Check className="w-3.5 h-3.5" strokeWidth={3} />
+                  </button>
 
                   {/* Hover quick-action strip */}
                   <div

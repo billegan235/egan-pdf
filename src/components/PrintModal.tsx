@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ExternalLink, Loader2, Printer, X } from "lucide-react";
+import { ExternalLink, FileOutput, Loader2, Printer, X } from "lucide-react";
 import type { PrintDeviceInfo, PrintDuplexMode } from "../../electron/types";
 import { resolvePagesToPrint, type PrintPageSelectionMode } from "../lib/printHelper";
 
@@ -19,6 +19,7 @@ interface PrintModalProps {
     duplex: PrintDuplexMode;
   }) => void;
   onOpenInSystemViewer: (pageNumbers: number[]) => void;
+  onSaveAsPdf?: (pageNumbers: number[]) => void;
   onClose: () => void;
 }
 
@@ -32,6 +33,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
   error,
   onPrint,
   onOpenInSystemViewer,
+  onSaveAsPdf,
   onClose,
 }) => {
   const [mode, setMode] = useState<PrintPageSelectionMode>("all");
@@ -315,17 +317,32 @@ export const PrintModal: React.FC<PrintModalProps> = ({
 
         {/* Footer */}
         <div className="px-5 py-3.5 bg-[#ede6d9] border-t border-[#cfc4b3] flex flex-wrap items-center justify-between gap-2">
-          <button
-            type="button"
-            disabled={busy || !resolved.ok}
-            onClick={() => {
-              if (resolved.ok) onOpenInSystemViewer(resolved.pages);
-            }}
-            className="h-9 px-3 bg-[#fffaf3] hover:bg-[#f6f1e8] disabled:opacity-45 border border-[#cfc4b3] text-[#0c1f33] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-          >
-            <ExternalLink className="w-3.5 h-3.5 text-[#a67c3d]" />
-            <span>{isMac ? "Open in Preview…" : "Open in System Viewer…"}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {onSaveAsPdf && (
+              <button
+                type="button"
+                disabled={busy || !resolved.ok}
+                onClick={() => {
+                  if (resolved.ok) onSaveAsPdf(resolved.pages);
+                }}
+                className="h-9 px-3 bg-[#fffaf3] hover:bg-[#f6f1e8] disabled:opacity-45 border border-[#c4a265] text-[#0c1f33] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                <FileOutput className="w-3.5 h-3.5 text-[#2f5d50]" />
+                <span>Save as PDF…</span>
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={busy || !resolved.ok}
+              onClick={() => {
+                if (resolved.ok) onOpenInSystemViewer(resolved.pages);
+              }}
+              className="h-9 px-3 bg-[#fffaf3] hover:bg-[#f6f1e8] disabled:opacity-45 border border-[#cfc4b3] text-[#0c1f33] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+            >
+              <ExternalLink className="w-3.5 h-3.5 text-[#a67c3d]" />
+              <span>{isMac ? "Open in Preview…" : "Open in System Viewer…"}</span>
+            </button>
+          </div>
 
           <div className="flex items-center gap-2">
             <button

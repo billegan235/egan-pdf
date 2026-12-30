@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   Building2,
   ChevronDown,
+  FileOutput,
   FilePlus2,
   FileSignature,
   FolderOpen,
@@ -53,6 +54,7 @@ interface TopBarProps {
   onClearRecents: () => void;
   onSave: () => void;
   onSaveAs: () => void;
+  onSavePages: () => void;
   onJumpToPage: (pageNumber: number) => void;
   onFitWidth: () => void;
   onZoomIn: () => void;
@@ -110,6 +112,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onClearRecents,
   onSave,
   onSaveAs,
+  onSavePages,
   onJumpToPage,
   onFitWidth,
   onZoomIn,
@@ -704,6 +707,19 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             onClick={() => {
               setOpenMenu(null);
+              onSavePages();
+            }}
+            className="w-full px-3 py-2 hover:bg-[#ede6d9] flex items-center justify-between text-[#0c1f33] font-semibold cursor-pointer"
+          >
+            <span className="flex items-center gap-2">
+              <FileOutput className="w-3.5 h-3.5 text-[#2f5d50]" />
+              <span>Save Pages as New PDF…</span>
+            </span>
+            <span className="text-[10px] text-[#6b6459]">⌘⇧X</span>
+          </button>
+          <button
+            onClick={() => {
+              setOpenMenu(null);
               onOpenSaveEncompass();
             }}
             className="w-full px-3 py-2 hover:bg-[#ede6d9] flex items-center justify-between text-[#2f5d50] font-semibold cursor-pointer"
@@ -761,6 +777,20 @@ export const TopBar: React.FC<TopBarProps> = ({
           style={{ top: menuPos.top, left: menuPos.left }}
           className="fixed z-50 w-64 border border-[#cfc4b3] bg-[#fffaf3] text-[#1c1915] p-1.5 shadow-2xl space-y-0.5 text-xs"
         >
+          <button
+            onClick={() => {
+              setOpenMenu(null);
+              onSavePages();
+            }}
+            className="w-full px-3 py-2 hover:bg-[#ede6d9] flex items-start gap-2.5 text-left cursor-pointer"
+          >
+            <FileOutput className="w-4 h-4 text-[#2f5d50] mt-0.5 shrink-0" />
+            <div>
+              <div className="font-semibold text-[#1c1915]">Save Pages as New PDF…</div>
+              <div className="text-[11px] text-[#6b6459]">Extract custom pages like 2–6 directly</div>
+            </div>
+          </button>
+
           <button
             onClick={() => {
               setOpenMenu(null);
