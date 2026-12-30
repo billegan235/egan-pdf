@@ -13,6 +13,10 @@ import {
 } from "lucide-react";
 import type { PageRef, SourceAsset } from "../types/pdf";
 import { formatInterPageGapLabel } from "../lib/pdfEngine";
+import {
+  chooseSidebarScrollBehavior,
+  computeContainerScrollTopForItem,
+} from "../lib/sidebarScroll";
 import { EGAN_TAB_DRAG_MIME } from "../lib/tabManager";
 import { useDragAutoScroll } from "../lib/useDragAutoScroll";
 import { PageThumbnailCanvas } from "./PageThumbnailCanvas";
@@ -62,6 +66,9 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
 }) => {
   const scrollListRef = useRef<HTMLDivElement>(null);
   const moveInputRef = useRef<HTMLInputElement>(null);
+  const thumbElMapRef = useRef<Map<string, HTMLDivElement>>(new Map());
+  const lastSyncedPageKeyRef = useRef<string | null>(null);
+  const lastSyncAtRef = useRef<number>(0);
   const { handleContainerDragOver, stopAutoScroll, scrollEdge } = useDragAutoScroll(scrollListRef, {
     edgeZonePx: 110,
     maxStepPx: 26,
@@ -93,6 +100,42 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
   useEffect(() => {
     setInsertPageInput(String(safeActiveIndex + 1));
   }, [safeActiveIndex]);
+
+  useEffect(() => {
+    if (draggingIds !== null || pages.length === 0) return;
+    const activePage = pages[safeActiveIndex];
+    if (!activePage) return;
+    const pageKey = `${activePage.id}:${safeActiveIndex}`;
+    if (lastSyncedPageKeyRef.current === pageKey) return;
+
+    const container = scrollListRef.current;
+    const el = thumbElMapRef.current.get(activePage.id);
+    if (!container || !el) return;
+
+    const containerRect = container.getBoundingClientRect();
+    const elRect = el.getBoundingClientRect();
+    const itemTopInContainer = container.scrollTop + (elRect.top - containerRect.top);
+    const targetTop = computeContainerScrollTopForItem({
+      containerScrollTop: container.scrollTop,
+      containerHeight: container.clientHeight,
+      containerScrollHeight: container.scrollHeight,
+      itemTopInContainer,
+      itemHeight: elRect.height,
+      padding: 16,
+    });
+    lastSyncedPageKeyRef.current = pageKey;
+
+    if (targetTop !== null) {
+      const now = Date.now();
+      const behavior = chooseSidebarScrollBehavior(
+        Math.abs(targetTop - container.scrollTop),
+        container.clientHeight,
+        now - lastSyncAtRef.current
+      );
+      lastSyncAtRef.current = now;
+      container.scrollTo({ top: targetTop, behavior });
+    }
+  }, [safeActiveIndex, pages, draggingIds]);
 
   const cutSet = useMemo(() => new Set(cutAfterIndices), [cutAfterIndices]);
   const selectedCount = selectedPageIds.size;
@@ -442,6 +485,10 @@ export const ThumbnailRail: React.FC<ThumbnailRailProps> = ({
             return (
               <React.Fragment key={page.id}>
                 <div
+                  ref={(el) => {
+                    if (el) thumbElMapRef.current.set(page.id, el);
+                    else thumbElMapRef.current.delete(page.id);
+                  }}
                   draggable
                   onDragStart={(e) => {
                     const nextDragSet = selectedPageIds.has(page.id)

@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import type { PageRef, SourceAsset } from "../types/pdf";
 import { formatInterPageGapLabel } from "../lib/pdfEngine";
+import { computeContainerScrollTopForItem } from "../lib/sidebarScroll";
 import { EGAN_TAB_DRAG_MIME } from "../lib/tabManager";
 import { useDragAutoScroll } from "../lib/useDragAutoScroll";
 import { PageThumbnailCanvas } from "./PageThumbnailCanvas";
@@ -73,6 +74,7 @@ export const PageGridView: React.FC<PageGridViewProps> = ({
   onClose,
 }) => {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const tileElMapRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const { handleContainerDragOver, stopAutoScroll, scrollEdge } = useDragAutoScroll(
     scrollContainerRef,
     { edgeZonePx: 110, maxStepPx: 28 }
@@ -91,6 +93,32 @@ export const PageGridView: React.FC<PageGridViewProps> = ({
   useEffect(() => {
     setInsertPageInput(String(safeActiveIndex + 1));
   }, [safeActiveIndex]);
+
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(() => {
+      const activePage = pages[safeActiveIndex];
+      const container = scrollContainerRef.current;
+      const el = activePage ? tileElMapRef.current.get(activePage.id) : undefined;
+      if (!container || !el) return;
+      const containerRect = container.getBoundingClientRect();
+      const elRect = el.getBoundingClientRect();
+      const itemTopInContainer = container.scrollTop + (elRect.top - containerRect.top);
+      const targetTop = computeContainerScrollTopForItem({
+        containerScrollTop: container.scrollTop,
+        containerHeight: container.clientHeight,
+        containerScrollHeight: container.scrollHeight,
+        itemTopInContainer,
+        itemHeight: elRect.height,
+        padding: 24,
+      });
+      if (targetTop !== null) {
+        container.scrollTo({ top: targetTop, behavior: "auto" });
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+    // Intentionally center only on mount when opening Grid View
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const selectedCount = selectedPageIds.size;
   const targetIdsForMove = useMemo(() => {
@@ -390,6 +418,10 @@ export const PageGridView: React.FC<PageGridViewProps> = ({
               return (
                 <div
                   key={page.id}
+                  ref={(el) => {
+                    if (el) tileElMapRef.current.set(page.id, el);
+                    else tileElMapRef.current.delete(page.id);
+                  }}
                   draggable
                   onDragStart={(e) => {
                     const nextDragSet = selectedPageIds.has(page.id)
