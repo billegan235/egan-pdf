@@ -5,3 +5,6 @@ release
 *.dmg
 *.exe
 .DS_Store
+.env
+.env.*
+!.env.example
